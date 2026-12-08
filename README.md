@@ -152,8 +152,12 @@ int main() {
 ## CMake Integration
 
 ```cmake
-# In your CMakeLists.txt
-add_subdirectory(third-party-cpp/wasapi-0.9.2)
+include(FetchContent)
+FetchContent_Declare(wasapi
+    GIT_REPOSITORY https://github.com/Strg-Alt-Entf-0x00/windows-audio-session-api.git
+    GIT_TAG 58ce93f7e29b88494fa4bd905aa882271f3d06dd
+)
+FetchContent_MakeAvailable(wasapi)
 
 add_executable(your_audio_app main.cpp)
 target_link_libraries(your_audio_app PRIVATE wasapi)

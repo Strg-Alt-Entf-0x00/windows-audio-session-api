@@ -7,9 +7,6 @@ echo ========================================
 echo Building WASAPI library
 echo ========================================
 
-REM Force English compiler output for clean logs
-set VSLANG=1033
-
 REM Create build and logs directories
 if not exist build mkdir build
 if not exist .logs mkdir .logs
@@ -23,7 +20,7 @@ cd build
 REM Configure with CMake
 echo.
 echo [1/4] Configuring CMake...
-cmake .. -G "Visual Studio 17 2022" -A x64 -DWASAPI_BUILD_EXAMPLES=ON -DCMAKE_INSTALL_PREFIX="../install" -DCMAKE_VS_GLOBALS="PreferredUILang=en-US"
+cmake .. -G "Visual Studio 17 2022" -A x64 -DWASAPI_BUILD_EXAMPLES=ON -DCMAKE_INSTALL_PREFIX="../install"
 if %ERRORLEVEL% NEQ 0 (
     echo ERROR: CMake configuration failed!
     cd ..
@@ -33,7 +30,7 @@ if %ERRORLEVEL% NEQ 0 (
 REM Build
 echo.
 echo [2/4] Building...
-cmake --build . --config Release -- /p:PreferredUILang=en-US /nologo > "..\%LOG%" 2>&1
+cmake --build . --config Release -- /nologo > "..\%LOG%" 2>&1
 if %ERRORLEVEL% NEQ 0 (
     echo ERROR: Build failed! Check %LOG%
     cd ..
