@@ -1,6 +1,6 @@
 # WASAPI - Windows Audio Library
 
-[![Version](https://img.shields.io/badge/version-0.9.2-blue.svg)](https://github.com/Strg-Alt-Entf-0x00/wasapi)
+[![Version](https://img.shields.io/badge/version-0.9.2-blue.svg)](https://github.com/Strg-Alt-Entf-0x00/windows-audio-session-api)
 [![License](https://img.shields.io/badge/license-Public%20Domain-green.svg)](LICENSE)
 [![C++](https://img.shields.io/badge/C++-20-orange.svg)](https://isocpp.org/)
 [![Platform](https://img.shields.io/badge/platform-Windows-lightgrey.svg)](https://www.microsoft.com/windows)
@@ -155,7 +155,7 @@ int main() {
 include(FetchContent)
 FetchContent_Declare(wasapi
     GIT_REPOSITORY https://github.com/Strg-Alt-Entf-0x00/windows-audio-session-api.git
-    GIT_TAG 58ce93f7e29b88494fa4bd905aa882271f3d06dd
+    GIT_TAG main
 )
 FetchContent_MakeAvailable(wasapi)
 
