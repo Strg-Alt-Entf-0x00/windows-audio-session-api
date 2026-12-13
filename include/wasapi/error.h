@@ -4,7 +4,7 @@
  *
  * Error Handling
  *
- * License: Public Domain (Unlicense)
+ * License: PolyForm Noncommercial License 1.0.0
  * Author: Strg-Alt-Entf-0x00
  * Date: 2026-06-08
  * Updated: 2026-06-19 (v2.0.0 - DeviceDisconnected, SessionExpired)

@@ -6,7 +6,7 @@
  * - Audio callback
  * - Low-latency playback
  * 
- * License: Public Domain (Unlicense)
+ * License: PolyForm Noncommercial License 1.0.0
  ***************************************************************************/
 
 #include <wasapi/device.h>

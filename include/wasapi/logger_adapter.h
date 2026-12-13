@@ -22,7 +22,7 @@
  * Thread-Safety: Call connectCoreLogger() once from the main thread
  * before creating any wasapi objects.
  *
- * License: Public Domain (Unlicense)
+ * License: PolyForm Noncommercial License 1.0.0
  ***************************************************************************/
 
 #include <wasapi/logger.h>

@@ -1,7 +1,7 @@
 # WASAPI - Windows Audio Library
 
 [![Version](https://img.shields.io/badge/version-0.9.2-blue.svg)](https://github.com/Strg-Alt-Entf-0x00/windows-audio-session-api)
-[![License](https://img.shields.io/badge/license-Public%20Domain-green.svg)](LICENSE)
+[![License](https://img.shields.io/badge/license-PolyForm%20Noncommercial-blue.svg)](LICENSE)
 [![C++](https://img.shields.io/badge/C++-20-orange.svg)](https://isocpp.org/)
 [![Platform](https://img.shields.io/badge/platform-Windows-lightgrey.svg)](https://www.microsoft.com/windows)
 
@@ -230,6 +230,7 @@ wasapi-0.9.2/
 ├── build.ps1
 ├── CMakeLists.txt
 ├── CHANGELOG.md
+├── LICENSE
 └── README.md
 ```
 
@@ -247,9 +248,8 @@ wasapi-0.9.2/
 
 ## License
 
-This is free and unencumbered software released into the **public domain**.
-
-Anyone is free to copy, modify, publish, use, compile, sell, or distribute this software, either in source code form or as a compiled binary, for any purpose, commercial or non-commercial, and by any means.
-
-See [LICENSE](LICENSE) or <http://unlicense.org/> for details.
+This project is distributed under the
+[PolyForm Noncommercial License 1.0.0](LICENSE). Commercial licensing
+inquiries can be sent to the
+[project owner](https://github.com/Strg-Alt-Entf-0x00).
 

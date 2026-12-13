@@ -10,7 +10,7 @@
  * Maps to wasapi::internal::log() which checks the registered callback.
  * Zero overhead when no callback is registered (atomic check).
  *
- * License: Public Domain (Unlicense)
+ * License: PolyForm Noncommercial License 1.0.0
  ***************************************************************************/
 
 #include <wasapi/logger.h>

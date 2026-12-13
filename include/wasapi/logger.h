@@ -17,7 +17,7 @@
  *   message. The callback MUST be thread-safe.
  *   The callback is NEVER called from the real-time audio thread.
  *
- * License: Public Domain (Unlicense)
+ * License: PolyForm Noncommercial License 1.0.0
  * Author: Strg-Alt-Entf-0x00
  ***************************************************************************/
 

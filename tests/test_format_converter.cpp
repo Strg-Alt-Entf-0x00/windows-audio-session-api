@@ -5,7 +5,7 @@
  * 
  * Tests all audio format conversions for correctness and performance.
  * 
- * License: Public Domain (Unlicense)
+ * License: PolyForm Noncommercial License 1.0.0
  * Author: Strg-Alt-Entf-0x00
  * Date: 2026-06-09
  ***************************************************************************/

@@ -3,7 +3,7 @@
  * 
  * Lists all available audio devices
  * 
- * License: Public Domain (Unlicense)
+ * License: PolyForm Noncommercial License 1.0.0
  ***************************************************************************/
 
 #include <wasapi/device_enumerator.h>
