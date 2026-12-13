@@ -35,15 +35,9 @@ WASAPI (Windows Audio Session API) implementation for audio applications. Built 
 
 ### Building
 
-```bash
-# Using the provided build script
-build.bat
-
-# Or manually
-mkdir build && cd build
-cmake .. -G "Visual Studio 17 2022" -A x64
-cmake --build . --config Release
-cmake --install . --prefix ../install
+```powershell
+.\build.ps1
+.\build.ps1 -Configuration Debug
 ```
 
 ### Basic Usage - Device Enumeration
@@ -188,12 +182,8 @@ The library includes several example programs:
 - `hot_plug_demo.cpp` - Device connection/disconnection handling
 - `session_events.cpp` - Audio session lifecycle tracking
 
-Build examples:
-```bash
-cd build
-cmake -DWASAPI_BUILD_EXAMPLES=ON ..
-cmake --build . --config Release
-```
+The build script compiles the examples, runs the format-converter test, and
+installs the CMake package.
 
 ## Architecture
 
@@ -237,8 +227,9 @@ wasapi-0.9.2/
 │   ├── format_negotiator.cpp
 │   └── logger.cpp
 ├── examples/
-├── build.bat
+├── build.ps1
 ├── CMakeLists.txt
+├── CHANGELOG.md
 └── README.md
 ```
 

@@ -11,7 +11,7 @@
 # - Automatic sample-rate conversion (AUTOCONVERTPCM)
 # - Modern C++20 (RAII, PIMPL, concepts)
 #
-# License: MIT
+# License: PolyForm Noncommercial License 1.0.0
 # Author: Strg-Alt-Entf-0x00
 # ============================================================================
 
@@ -121,6 +121,13 @@ install(TARGETS wasapi
 install(DIRECTORY include/wasapi
     DESTINATION include
     FILES_MATCHING PATTERN "*.h"
+)
+
+install(FILES
+    README.md
+    LICENSE
+    CHANGELOG.md
+    DESTINATION share/doc/wasapi
 )
 
 # ============================================================================
