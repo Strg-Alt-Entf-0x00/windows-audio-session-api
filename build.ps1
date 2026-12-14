@@ -50,6 +50,36 @@ function Write-BuildLog {
     [System.IO.File]::AppendAllText($logPath, $line + [Environment]::NewLine, $utf8NoBom)
 }
 
+function Repair-StaleCMakeCache {
+    param([string[]]$Arguments, [string]$Stage)
+
+    $buildPath = $null
+    $sourcePath = $PSScriptRoot
+    for ($index = 0; $index -lt ($Arguments.Count - 1); $index++) {
+        if ($Arguments[$index] -ieq '-B') { $buildPath = $Arguments[$index + 1] }
+        elseif ($Arguments[$index] -ieq '-S') { $sourcePath = $Arguments[$index + 1] }
+    }
+    if (-not $buildPath) { return }
+    $buildPath = [System.IO.Path]::GetFullPath($buildPath).TrimEnd([char[]]@('\', '/'))
+    $sourcePath = [System.IO.Path]::GetFullPath($sourcePath).TrimEnd([char[]]@('\', '/'))
+    $projectPath = [System.IO.Path]::GetFullPath($PSScriptRoot).TrimEnd([char[]]@('\', '/'))
+    if (-not $buildPath.StartsWith($projectPath + '\', [StringComparison]::OrdinalIgnoreCase)) {
+        throw "Refusing to repair CMake cache outside the project: $buildPath"
+    }
+    $cachePath = Join-Path $buildPath 'CMakeCache.txt'
+    if (-not (Test-Path -LiteralPath $cachePath -PathType Leaf)) { return }
+    $cache = Get-Content -LiteralPath $cachePath -ErrorAction Stop
+    $sourceEntry = $cache | Where-Object { $_ -match '^CMAKE_HOME_DIRECTORY:INTERNAL=' } | Select-Object -First 1
+    $buildEntry = $cache | Where-Object { $_ -match '^CMAKE_CACHEFILE_DIR:INTERNAL=' } | Select-Object -First 1
+    $cachedSource = if ($sourceEntry) { $sourceEntry -replace '^CMAKE_HOME_DIRECTORY:INTERNAL=', '' } else { '' }
+    $cachedBuild = if ($buildEntry) { $buildEntry -replace '^CMAKE_CACHEFILE_DIR:INTERNAL=', '' } else { '' }
+    if (($cachedSource -and [System.IO.Path]::GetFullPath($cachedSource).TrimEnd([char[]]@('\', '/')) -ne $sourcePath) -or
+        ($cachedBuild -and [System.IO.Path]::GetFullPath($cachedBuild).TrimEnd([char[]]@('\', '/')) -ne $buildPath)) {
+        Write-BuildLog -Message "Stale CMake cache detected; recreating generated build directory '$buildPath'." -Level 'WARN ' -Stage $Stage
+        Remove-Item -LiteralPath $buildPath -Recurse -Force -ErrorAction Stop
+    }
+}
+
 function Invoke-LoggedCommand {
     param(
         [string]$FilePath,
@@ -65,6 +95,9 @@ function Invoke-LoggedCommand {
             else { 'cmake' }
     }
     $script:BuildStage = $Stage
+    if ([System.IO.Path]::GetFileNameWithoutExtension($FilePath) -ieq 'cmake' -and $Arguments -contains '-B') {
+        Repair-StaleCMakeCache -Arguments $Arguments -Stage $Stage
+    }
     Write-BuildLog -Message ('> {0} {1}' -f $FilePath, ($Arguments -join ' ')) -Stage $Stage
     $previousPreference = $ErrorActionPreference
     $ErrorActionPreference = 'Continue'
