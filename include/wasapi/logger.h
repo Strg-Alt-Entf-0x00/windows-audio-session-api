@@ -7,8 +7,7 @@
  * By default wasapi emits NO log output (zero overhead).
  * To receive log messages, register a callback via setLogCallback().
  *
- * For core::Logger integration (logger library),
- * include wasapi/logger_adapter.h after core/logger.hpp and call
+ * For core-logger integration, include wasapi/logger_adapter.h and call
  * wasapi::connectCoreLogger() once at startup.
  *
  * Thread-Safety:
@@ -26,7 +25,7 @@
 
 namespace wasapi {
 
-/// Log severity levels (mirrors core::LogLevel for easy adapter mapping).
+/// Log severity levels (mirrors core_logger::LogLevel for easy adapter mapping).
 enum class LogLevel {
     Debug   = 0,
     Info    = 1,
