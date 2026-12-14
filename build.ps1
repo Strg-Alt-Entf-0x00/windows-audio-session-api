@@ -16,11 +16,11 @@ if ($Configuration -eq 'Debug') {
 
 $logDirectory = Join-Path $projectRoot '.logs'
 $timestamp = Get-Date -Format 'yyyy-MM-dd_HH-mm-ss'
-$logPath = Join-Path $logDirectory "${timestamp}_build_CPU.log"
+$logPath = Join-Path $logDirectory "${timestamp}_build.log"
 $collisionNumber = 1
 while (Test-Path -LiteralPath $logPath) {
     $logPath = Join-Path $logDirectory (
-        '{0}_build_CPU_{1:D2}.log' -f $timestamp, $collisionNumber
+        '{0}_build_{1:D2}.log' -f $timestamp, $collisionNumber
     )
     $collisionNumber++
 }
@@ -33,39 +33,52 @@ New-Item -ItemType Directory -Force -Path @(
 ) | Out-Null
 [System.IO.File]::WriteAllText(
     $logPath,
-    "windows-audio-session-api build: configuration=$Configuration`r`n",
+    '',
     $utf8NoBom
 )
 
 function Write-BuildLog {
-    param([string]$Message)
-
-    Write-Host $Message
-    [System.IO.File]::AppendAllText(
-        $logPath,
-        $Message + [Environment]::NewLine,
-        $utf8NoBom
+    param(
+        [string]$Message,
+        [string]$Level = 'INFO ',
+        [string]$Stage = $script:BuildStage
     )
+    $now = [DateTimeOffset]::Now
+    $line = '[' + $now.ToString('yyyy-MM-dd') + '] [' +
+        $now.ToString('HH:mm:ss.fffzzz') + "] [$Level] [$Stage] $Message"
+    Write-Host $Message
+    [System.IO.File]::AppendAllText($logPath, $line + [Environment]::NewLine, $utf8NoBom)
 }
 
 function Invoke-LoggedCommand {
     param(
         [string]$FilePath,
-        [string[]]$Arguments
+        [string[]]$Arguments,
+        [string]$Stage
     )
 
-    Write-BuildLog ('> {0} {1}' -f $FilePath, ($Arguments -join ' '))
+    if (-not $Stage) {
+        $Stage = if ($FilePath -match 'ctest') { 'test' }
+            elseif ($FilePath -match 'cpack') { 'package' }
+            elseif ($Arguments -contains '--install') { 'install' }
+            elseif ($Arguments -contains '--build') { 'compile' }
+            else { 'cmake' }
+    }
+    $script:BuildStage = $Stage
+    Write-BuildLog -Message ('> {0} {1}' -f $FilePath, ($Arguments -join ' ')) -Stage $Stage
     $previousPreference = $ErrorActionPreference
     $ErrorActionPreference = 'Continue'
     try {
         & $FilePath @Arguments 2>&1 | ForEach-Object {
             $line = [string]$_
-            Write-Host $line
-            [System.IO.File]::AppendAllText(
-                $logPath,
-                $line + [Environment]::NewLine,
-                $utf8NoBom
-            )
+            $level = 'INFO '
+            if ($line -match '(?i)(CMake Error|fatal error|errors while running CTest|error [A-Z]+\d+)') {
+                $level = 'ERROR'
+            }
+            elseif ($line -match '(?i)(CMake Warning|warning [A-Z]+\d+)') {
+                $level = 'WARN '
+            }
+            Write-BuildLog -Message $line -Level $level -Stage $Stage
         }
         $commandExitCode = $LASTEXITCODE
     }
@@ -76,9 +89,12 @@ function Invoke-LoggedCommand {
     if ($commandExitCode -ne 0) {
         throw "$FilePath exited with code $commandExitCode."
     }
+    Write-BuildLog -Message "Command completed successfully [exit=0]" -Level 'SUCCESS' -Stage $Stage
 }
 
 try {
+    $script:BuildStage = 'build'
+    Write-BuildLog -Message "windows-audio-session-api build started; configuration=$Configuration; log=$logPath" -Level 'START' -Stage 'build'
     $configureArguments = @()
     if ($Generator) {
         $configureArguments += @('-G', $Generator)
@@ -108,10 +124,11 @@ try {
         '--prefix', $installDirectory
     )
 
-    Write-BuildLog 'Build, tests, and installation completed successfully.'
+    Write-BuildLog -Message 'Build, tests, and installation completed successfully.' -Level 'SUCCESS' -Stage 'build'
     exit 0
 }
 catch {
-    Write-BuildLog "ERROR: $_"
+    Write-BuildLog -Message $_.Exception.Message -Level 'ERROR' -Stage $script:BuildStage
+    Write-BuildLog -Message 'Build finished with failure [exit=1]' -Level 'FAILED' -Stage 'build'
     exit 1
 }
