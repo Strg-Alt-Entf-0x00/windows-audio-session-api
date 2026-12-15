@@ -7,11 +7,11 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $projectRoot = $PSScriptRoot
-$buildFolder = $Configuration.ToLowerInvariant()
+$buildFolder = $Configuration
 $buildDirectory = Join-Path $projectRoot (Join-Path '.builds' $buildFolder)
 $installDirectory = Join-Path $projectRoot '.dist\install'
 if ($Configuration -eq 'Debug') {
-    $installDirectory = Join-Path $installDirectory 'debug'
+    $installDirectory = Join-Path $installDirectory 'Debug'
 }
 
 $logDirectory = Join-Path $projectRoot '.logs'
