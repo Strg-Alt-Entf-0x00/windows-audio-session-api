@@ -9,10 +9,7 @@ $ErrorActionPreference = 'Stop'
 $projectRoot = $PSScriptRoot
 $buildFolder = $Configuration
 $buildDirectory = Join-Path $projectRoot (Join-Path '.builds' $buildFolder)
-$installDirectory = Join-Path $projectRoot '.dist\install'
-if ($Configuration -eq 'Debug') {
-    $installDirectory = Join-Path $installDirectory 'Debug'
-}
+$installDirectory = Join-Path (Join-Path $projectRoot '.dist') $Configuration
 
 $logDirectory = Join-Path $projectRoot '.logs'
 $timestamp = Get-Date -Format 'yyyy-MM-dd_HH-mm-ss'
@@ -74,7 +71,7 @@ function Repair-StaleCMakeCache {
     $cachedSource = if ($sourceEntry) { $sourceEntry -replace '^CMAKE_HOME_DIRECTORY:INTERNAL=', '' } else { '' }
     $cachedBuild = if ($buildEntry) { $buildEntry -replace '^CMAKE_CACHEFILE_DIR:INTERNAL=', '' } else { '' }
     if (($cachedSource -and [System.IO.Path]::GetFullPath($cachedSource).TrimEnd([char[]]@('\', '/')) -ne $sourcePath) -or
-        ($cachedBuild -and [System.IO.Path]::GetFullPath($cachedBuild).TrimEnd([char[]]@('\', '/')) -ne $buildPath)) {
+        ($cachedBuild -and [System.IO.Path]::GetFullPath($cachedBuild).TrimEnd([char[]]@('\', '/')) -cne $buildPath)) {
         Write-BuildLog -Message "Stale CMake cache detected; recreating generated build directory '$buildPath'." -Level 'WARN ' -Stage $Stage
         Remove-Item -LiteralPath $buildPath -Recurse -Force -ErrorAction Stop
     }
