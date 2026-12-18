@@ -1,28 +1,22 @@
-# Generated build, package, and log output
-/.builds/
-/.dist/
-/.logs/
-/build/
-/cmake-build-*/
-
-# CMake-generated files
-CMakeFiles/
-CMakeCache.txt
-cmake_install.cmake
-CTestTestfile.cmake
-Testing/
-
-# Visual Studio user files
-.vs/
-*.user
-*.suo
-
-# Local CMake configuration
-CMakeUserPresets.json
-
-# Temporary and backup files
+# ============================================================================
+# Common Backup and Temporary Files
+# ============================================================================
+*.old
+*.bak
 *.log
 *.tmp
 *.temp
-*.bak
-*.old
+.clangd
+
+# ============================================================================
+# Hidden Directories
+# ============================================================================
+**/.*/
+
+# ============================================================================
+# Exceptions
+# ============================================================================
+!/.github/
+!/.github/**
+!/.gitattributes
+!/.gitignore

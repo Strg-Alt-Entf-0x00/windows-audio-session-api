@@ -26,31 +26,11 @@ architecture.
 .\build.ps1 -Configuration Debug -Architecture arm64
 ```
 
-Outputs are kept separate by configuration and architecture:
-
-```text
-.builds\Release-x86\
-.builds\Release-x64\
-.builds\Release-arm64\
-.dist\Release-x86\
-.dist\Release-x64\
-.dist\Release-arm64\
-```
-
-The ZIP package is written to the matching `.dist` directory. Unit tests cover
+Unit tests cover
 format conversion and public type validation; a separate test builds and runs
 a consumer against the installed package. CI builds all three architectures.
 On x64 CI runners, ARM64 binaries are cross-compiled and packaged but cannot
 be run there.
-
-To configure manually:
-
-```powershell
-cmake -S . -B .builds\Release-x64 -G "Visual Studio 17 2022" -A x64 `
-  -DWASAPI_ARCHITECTURE=x64 -DBUILD_EXAMPLES=ON -DBUILD_TESTING=ON
-cmake --build .builds\Release-x64 --config Release
-ctest --test-dir .builds\Release-x64 -C Release --output-on-failure
-```
 
 ## CMake integration
 
