@@ -1,5 +1,10 @@
 # WASAPI
 
+[![Version](https://img.shields.io/badge/version-0.9.2-blue.svg)](https://github.com/Strg-Alt-Entf-0x00/windows-audio-session-api)
+[![License](https://img.shields.io/badge/license-PolyForm%20Noncommercial-blue.svg)](LICENSE)
+[![CI](https://github.com/Strg-Alt-Entf-0x00/windows-audio-session-api/actions/workflows/ci.yml/badge.svg)](https://github.com/Strg-Alt-Entf-0x00/windows-audio-session-api/actions/workflows/ci.yml)
+[![C++](https://img.shields.io/badge/C++-20-orange.svg)](https://isocpp.org/)
+
 WASAPI is a Windows-only C++20 library for audio playback, capture, and
 loopback capture. It provides audio-device enumeration, endpoint notifications,
 format negotiation and conversion, stream callbacks, volume controls, session
