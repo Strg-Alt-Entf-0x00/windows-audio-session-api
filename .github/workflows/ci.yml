@@ -13,9 +13,13 @@ env:
 
 jobs:
   windows:
-    runs-on: windows-latest
+    runs-on: windows-2022
+    strategy:
+      fail-fast: false
+      matrix:
+        architecture: [x86, x64, arm64]
     steps:
       - uses: actions/checkout@v4
-      - name: Build, test, and install
+      - name: Build, test, install, and package
         shell: pwsh
-        run: .\build.ps1
+        run: .\build.ps1 -Architecture ${{ matrix.architecture }}

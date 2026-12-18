@@ -5,10 +5,17 @@ until included in a versioned release.
 
 ## [Unreleased]
 
+### Added
+
+- x86, x64, and ARM64 build configurations with architecture-specific ZIP
+  packages and exported CMake targets.
+- An installed-package consumer test and public type validation tests.
+
 ### Changed
 
-- Standardize the Windows build, format-converter tests, installation, and CI.
-- Install the changelog with the project documentation.
+- Align the README with the implemented API, build options, and test coverage.
+- Keep audio examples bounded and avoid blocking or allocating in audio callbacks.
+- Place unit tests under `tests/unit/` and run the CI matrix on Windows Server 2022.
 - Use the PolyForm Noncommercial License 1.0.0 consistently.
 
 ## [0.9.2]

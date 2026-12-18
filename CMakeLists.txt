@@ -1,174 +1,195 @@
-# ============================================================================
-# WASAPI - Windows Audio Library
-#
-# State-of-the-Art WASAPI Implementation:
-# - IAudioClient3 low-latency shared/exclusive mode
-# - Event-driven architecture (zero polling)
-# - MMCSS "Pro Audio" thread priority
-# - Hot-plug device monitoring (IMMNotificationClient)
-# - Session lifecycle events (IAudioSessionEvents)
-# - Peak metering + per-channel volume
-# - Automatic sample-rate conversion (AUTOCONVERTPCM)
-# - Modern C++20 (RAII, PIMPL, concepts)
-#
-# License: PolyForm Noncommercial License 1.0.0
-# Author: Strg-Alt-Entf-0x00
-# ============================================================================
-
 cmake_minimum_required(VERSION 3.20)
+
 project(wasapi
     VERSION 0.9.2
     LANGUAGES CXX
-    DESCRIPTION "Windows Audio Library"
+    DESCRIPTION "Windows Audio Session API wrapper"
 )
 
-# ============================================================================
-# C++20 Standard (Required)
-# ============================================================================
+if(NOT WIN32)
+    message(FATAL_ERROR "wasapi requires Windows.")
+endif()
+
+include(CTest)
+include(GNUInstallDirs)
+include(CMakePackageConfigHelpers)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
-# ============================================================================
-# Compiler Options
-# ============================================================================
+set(WASAPI_ARCHITECTURE "" CACHE STRING "Target architecture")
+set_property(CACHE WASAPI_ARCHITECTURE PROPERTY STRINGS x86 x64 arm64)
 
-if(MSVC)
-    add_compile_options(
-        /W4                 # Warning level 4
-        /WX                 # Warnings as errors
-        /permissive-        # Standards conformance
-        /Zc:__cplusplus     # Correct __cplusplus macro
-        /utf-8              # UTF-8 source and execution charset
-        /MP                 # Multi-processor compilation
-    )
+function(wasapi_normalize_architecture value output_variable)
+    string(TOLOWER "${value}" _architecture)
+    if(_architecture STREQUAL "win32" OR
+       _architecture MATCHES "^(x86|i[3-6]86)$")
+        set(_architecture "x86")
+    elseif(_architecture MATCHES "^(x64|amd64|x86_64)$")
+        set(_architecture "x64")
+    elseif(_architecture MATCHES "^(arm64|aarch64)$")
+        set(_architecture "arm64")
+    else()
+        set(_architecture "")
+    endif()
+    set(${output_variable} "${_architecture}" PARENT_SCOPE)
+endfunction()
 
-    # Release optimizations
-    add_compile_options(
-        $<$<CONFIG:Release>:/O2>        # Maximize speed
-        $<$<CONFIG:Release>:/Ob2>       # Inline expansion
-        $<$<CONFIG:Release>:/GL>        # Whole program optimization
-        $<$<CONFIG:Release>:/fp:fast>   # Fast floating point
-    )
-
-    # Release linker flags
-    add_link_options(
-        $<$<CONFIG:Release>:/LTCG>      # Link-time code generation
-        $<$<CONFIG:Release>:/OPT:REF>   # Eliminate unreferenced code
-        $<$<CONFIG:Release>:/OPT:ICF>   # Identical COMDAT folding
-    )
-else()
-    add_compile_options(
-        -Wall
-        -Wextra
-        -Werror
-        -pedantic
-    )
+if(CMAKE_VS_PLATFORM_NAME)
+    wasapi_normalize_architecture("${CMAKE_VS_PLATFORM_NAME}" _platform_architecture)
+    if(NOT _platform_architecture)
+        message(FATAL_ERROR
+            "Unsupported Visual Studio platform '${CMAKE_VS_PLATFORM_NAME}'.")
+    endif()
+    if(WASAPI_ARCHITECTURE)
+        wasapi_normalize_architecture("${WASAPI_ARCHITECTURE}" _requested_architecture)
+        if(NOT _requested_architecture STREQUAL _platform_architecture)
+            message(FATAL_ERROR
+                "WASAPI_ARCHITECTURE (${WASAPI_ARCHITECTURE}) does not match the Visual Studio platform (${CMAKE_VS_PLATFORM_NAME}).")
+        endif()
+    endif()
+    set(WASAPI_ARCHITECTURE "${_platform_architecture}" CACHE STRING
+        "Target architecture" FORCE)
+elseif(NOT WASAPI_ARCHITECTURE)
+    set(_detected_architecture "${CMAKE_SYSTEM_PROCESSOR}")
+    if(NOT _detected_architecture AND CMAKE_SIZEOF_VOID_P EQUAL 4)
+        set(_detected_architecture "x86")
+    elseif(NOT _detected_architecture AND CMAKE_SIZEOF_VOID_P EQUAL 8)
+        set(_detected_architecture "x64")
+    endif()
+    wasapi_normalize_architecture("${_detected_architecture}" WASAPI_ARCHITECTURE)
 endif()
 
-# ============================================================================
-# WASAPI Library (Static)
-# ============================================================================
+wasapi_normalize_architecture("${WASAPI_ARCHITECTURE}" _normalized_architecture)
+if(NOT _normalized_architecture)
+    message(FATAL_ERROR
+        "Unable to determine target architecture. Set WASAPI_ARCHITECTURE to x86, x64, or arm64.")
+endif()
+set(WASAPI_ARCHITECTURE "${_normalized_architecture}" CACHE STRING
+    "Target architecture" FORCE)
+
+option(BUILD_EXAMPLES "Build the WASAPI examples" OFF)
 
 add_library(wasapi STATIC
-    # Core
     src/device.cpp
     src/device_enumerator.cpp
     src/device_watcher.cpp
     src/logger.cpp
-    # Internal support
     src/format_converter.cpp
     src/format_negotiator.cpp
-    # Internal headers (listed for IDE visibility)
     src/com_initializer.h
     src/format_converter.h
     src/format_negotiator.h
     src/wasapi_log.h
 )
+add_library(wasapi::wasapi ALIAS wasapi)
 
-# Public API headers
+target_compile_features(wasapi PUBLIC cxx_std_20)
 target_include_directories(wasapi
     PUBLIC
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
-        $<INSTALL_INTERFACE:include>
+        $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>
+    PRIVATE
+        "${CMAKE_CURRENT_SOURCE_DIR}/src"
 )
-
-# Windows SDK libraries
-target_link_libraries(wasapi
-    PUBLIC
-        Ole32.lib       # COM (CoInitializeEx, CoCreateInstance, etc.)
-        Avrt.lib        # MMCSS (AvSetMmThreadCharacteristics, etc.)
-)
-
-# UNICODE
 target_compile_definitions(wasapi
     PUBLIC
         UNICODE
         _UNICODE
+        NOMINMAX
+        WIN32_LEAN_AND_MEAN
+)
+target_link_libraries(wasapi
+    PUBLIC
+        Ole32
+        Avrt
+)
+set_target_properties(wasapi PROPERTIES
+    CXX_EXTENSIONS OFF
+    EXPORT_NAME wasapi
+    OUTPUT_NAME wasapi
 )
 
-# ============================================================================
-# Installation
-# ============================================================================
+function(wasapi_enable_warnings target)
+    if(MSVC)
+        target_compile_options(${target} PRIVATE
+            /W4
+            /WX
+            /permissive-
+            /Zc:__cplusplus
+            /utf-8
+        )
+    else()
+        target_compile_options(${target} PRIVATE
+            -Wall
+            -Wextra
+            -Werror
+            -pedantic
+        )
+    endif()
+endfunction()
 
-install(TARGETS wasapi
-    LIBRARY DESTINATION lib
-    ARCHIVE DESTINATION lib
-    RUNTIME DESTINATION bin
-)
+wasapi_enable_warnings(wasapi)
 
-install(DIRECTORY include/wasapi
-    DESTINATION include
-    FILES_MATCHING PATTERN "*.h"
-)
-
-install(FILES
-    README.md
-    LICENSE
-    CHANGELOG.md
-    DESTINATION share/doc/wasapi
-)
-
-# ============================================================================
-# Options
-# ============================================================================
-
-option(WASAPI_BUILD_EXAMPLES "Build example programs" OFF)
-option(WASAPI_BUILD_TESTS    "Build unit tests"       OFF)
-
-# ============================================================================
-# Examples (Optional)
-# ============================================================================
-
-if(WASAPI_BUILD_EXAMPLES)
+if(BUILD_EXAMPLES)
     add_subdirectory(examples)
 endif()
 
-# ============================================================================
-# Tests (Optional)
-# ============================================================================
-
-if(WASAPI_BUILD_TESTS)
-    enable_testing()
+if(BUILD_TESTING)
     add_subdirectory(tests)
 endif()
 
-# ============================================================================
-# Configuration Summary
-# ============================================================================
+install(TARGETS wasapi
+    EXPORT wasapi-targets
+    ARCHIVE DESTINATION "${CMAKE_INSTALL_LIBDIR}"
+    LIBRARY DESTINATION "${CMAKE_INSTALL_LIBDIR}"
+    RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}"
+    INCLUDES DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}"
+)
+install(DIRECTORY include/wasapi
+    DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}"
+    FILES_MATCHING PATTERN "*.h"
+)
+install(FILES README.md LICENSE CHANGELOG.md
+    DESTINATION "${CMAKE_INSTALL_DATADIR}/doc/wasapi"
+)
 
-message(STATUS "========================================")
-message(STATUS "WASAPI Configuration")
-message(STATUS "========================================")
-message(STATUS "Version:        ${PROJECT_VERSION}")
-message(STATUS "Build Type:     ${CMAKE_BUILD_TYPE}")
-message(STATUS "C++ Standard:   C++${CMAKE_CXX_STANDARD}")
-if(MSVC)
-    message(STATUS "Compiler:       MSVC ${MSVC_VERSION}")
-else()
-    message(STATUS "Compiler:       ${CMAKE_CXX_COMPILER_ID}")
-endif()
-message(STATUS "Build Examples: ${WASAPI_BUILD_EXAMPLES}")
-message(STATUS "Build Tests:    ${WASAPI_BUILD_TESTS}")
-message(STATUS "========================================")
+set(_wasapi_cmake_package_directory
+    "${CMAKE_INSTALL_LIBDIR}/cmake/wasapi")
+install(EXPORT wasapi-targets
+    FILE wasapi-targets.cmake
+    NAMESPACE wasapi::
+    DESTINATION "${_wasapi_cmake_package_directory}"
+)
+
+configure_package_config_file(
+    cmake/wasapi-config.cmake.in
+    "${CMAKE_CURRENT_BINARY_DIR}/wasapi-config.cmake"
+    INSTALL_DESTINATION "${_wasapi_cmake_package_directory}"
+)
+write_basic_package_version_file(
+    "${CMAKE_CURRENT_BINARY_DIR}/wasapi-config-version.cmake"
+    VERSION "${PROJECT_VERSION}"
+    COMPATIBILITY SameMajorVersion
+)
+install(FILES
+    "${CMAKE_CURRENT_BINARY_DIR}/wasapi-config.cmake"
+    "${CMAKE_CURRENT_BINARY_DIR}/wasapi-config-version.cmake"
+    DESTINATION "${_wasapi_cmake_package_directory}"
+)
+
+set(CPACK_GENERATOR ZIP)
+set(CPACK_PACKAGE_NAME "wasapi")
+set(CPACK_PACKAGE_VERSION "${PROJECT_VERSION}")
+set(CPACK_PACKAGE_FILE_NAME
+    "wasapi-${PROJECT_VERSION}-${WASAPI_ARCHITECTURE}")
+set(CPACK_INCLUDE_TOPLEVEL_DIRECTORY ON)
+include(CPack)
+
+message(STATUS "WASAPI version:        ${PROJECT_VERSION}")
+message(STATUS "Target architecture:   ${WASAPI_ARCHITECTURE}")
+message(STATUS "C++ standard:          C++${CMAKE_CXX_STANDARD}")
+message(STATUS "Build type:            ${CMAKE_BUILD_TYPE}")
+message(STATUS "Build examples:        ${BUILD_EXAMPLES}")
+message(STATUS "Build tests:           ${BUILD_TESTING}")

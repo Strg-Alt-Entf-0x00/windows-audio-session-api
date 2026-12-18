@@ -62,7 +62,7 @@ enum class DeviceEvent {
 struct DeviceChangeInfo {
     std::wstring deviceId;       ///< Endpoint ID string of the affected device
     DeviceEvent  event;          ///< Type of event
-    DeviceType   affectedType;   ///< Playback or Capture (best-effort; Unknown if indeterminate)
+    DeviceType   affectedType;   ///< Playback or Capture; Playback if indeterminate
     bool         isDefault;      ///< True for DefaultChanged events
 };
 
@@ -77,7 +77,8 @@ using DeviceChangeCallback = std::function<void(const DeviceChangeInfo& info)>;
  * Monitors all audio endpoints for plug/unplug and default-device changes.
  * Watching begins in the constructor and stops in the destructor (RAII).
  *
- * Thread-Safety: All public methods are thread-safe.
+ * Threading: Construct, start, stop, and destroy the watcher on one
+ * application-owned thread. The callback runs on a COM notification thread.
  */
 class DeviceWatcher {
 public:

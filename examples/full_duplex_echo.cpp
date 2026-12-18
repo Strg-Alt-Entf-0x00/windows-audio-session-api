@@ -15,12 +15,13 @@
 
 #include <wasapi/device.h>
 #include <wasapi/device_enumerator.h>
+#include <algorithm>
+#include <atomic>
+#include <cstdint>
 #include <iostream>
-#include <vector>
 #include <iomanip>
 #include <cmath>
-#include <mutex>
-#include <algorithm>
+#include <vector>
 
 using namespace wasapi;
 
@@ -67,42 +68,49 @@ int main() {
         auto capture = Device::create(captureConfig);
         auto playback = Device::create(playbackConfig);
         
-        // Circular buffer for audio routing
-        const size_t bufferSize = 48000 * 2;  // 2 seconds max
-        std::vector<float> audioBuffer(bufferSize, 0.0f);
-        size_t writePos = 0;
-        size_t readPos = 0;
-        std::mutex bufferMutex;
+        // Single-producer/single-consumer ring buffer between audio threads.
+        constexpr size_t bufferCapacity = 1U << 17;
+        constexpr size_t bufferMask = bufferCapacity - 1;
+        std::vector<float> audioBuffer(bufferCapacity, 0.0f);
+        std::atomic<uint64_t> writeIndex{0};
+        std::atomic<uint64_t> readIndex{0};
         
         // Statistics
         size_t framesCapture = 0;
         size_t framesPlayback = 0;
+        size_t droppedCaptureSamples = 0;
         
-        // Capture callback: Write microphone data to buffer
+        // Capture callback writes without blocking the real-time thread.
         capture->setCallback([&](float* data, uint32_t frames) {
-            std::lock_guard<std::mutex> lock(bufferMutex);
-            
-            for (uint32_t i = 0; i < frames; ++i) {
-                audioBuffer[writePos] = data[i];
-                writePos = (writePos + 1) % bufferSize;
+            const uint64_t write = writeIndex.load(std::memory_order_relaxed);
+            const uint64_t read = readIndex.load(std::memory_order_acquire);
+            const size_t bufferedSamples = static_cast<size_t>(write - read);
+            const size_t availableSamples = bufferCapacity - bufferedSamples;
+            const size_t copiedSamples = std::min<size_t>(frames, availableSamples);
+
+            for (size_t i = 0; i < copiedSamples; ++i) {
+                audioBuffer[(write + i) & bufferMask] = data[i];
             }
-            
+            writeIndex.store(write + copiedSamples, std::memory_order_release);
+            droppedCaptureSamples += static_cast<size_t>(frames) - copiedSamples;
             framesCapture += frames;
         });
         
-        // Playback callback: Read from buffer to speakers
+        // Playback callback consumes available samples and fills underruns with silence.
         playback->setCallback([&](float* data, uint32_t frames) {
-            std::lock_guard<std::mutex> lock(bufferMutex);
-            
-            for (uint32_t i = 0; i < frames; ++i) {
-                float sample = audioBuffer[readPos];
-                readPos = (readPos + 1) % bufferSize;
-                
-                // Duplicate mono to stereo
-                data[i * 2 + 0] = sample;  // Left
-                data[i * 2 + 1] = sample;  // Right
+            const uint64_t read = readIndex.load(std::memory_order_relaxed);
+            const uint64_t write = writeIndex.load(std::memory_order_acquire);
+            const size_t availableSamples = static_cast<size_t>(write - read);
+            const size_t copiedSamples = std::min<size_t>(frames, availableSamples);
+
+            for (size_t i = 0; i < frames; ++i) {
+                const float sample = i < copiedSamples
+                    ? audioBuffer[(read + i) & bufferMask]
+                    : 0.0f;
+                data[i * 2] = sample;
+                data[i * 2 + 1] = sample;
             }
-            
+            readIndex.store(read + copiedSamples, std::memory_order_release);
             framesPlayback += frames;
         });
         
@@ -141,16 +149,14 @@ int main() {
         std::cout << "  Duration (Playback): " << std::fixed << std::setprecision(2)
                   << durationPlayback << " seconds" << std::endl;
         
-        size_t bufferFill = 0;
-        if (writePos >= readPos) {
-            bufferFill = writePos - readPos;
-        } else {
-            bufferFill = bufferSize - readPos + writePos;
-        }
+        const size_t bufferFill = static_cast<size_t>(
+            writeIndex.load(std::memory_order_acquire) -
+            readIndex.load(std::memory_order_acquire));
         
         std::cout << "  Buffer Fill: " << bufferFill << " samples ("
                   << std::fixed << std::setprecision(1)
                   << (bufferFill * 1000.0 / captureConfig.sampleRateHz) << " ms)" << std::endl;
+        std::cout << "  Dropped Capture Samples: " << droppedCaptureSamples << std::endl;
         
         std::cout << "\n✅ Echo test completed successfully!" << std::endl;
         std::cout << "\nUse Cases for Full-Duplex:" << std::endl;

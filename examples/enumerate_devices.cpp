@@ -69,15 +69,15 @@ int main() {
         try {
             auto defaultPlayback = enumerator.getDefaultDevice(DeviceType::Playback);
             std::wcout << L"  Playback: " << defaultPlayback.name << L"\n";
-        } catch (...) {
-            std::wcout << L"  Playback: Not available\n";
+        } catch (const WasapiException& e) {
+            std::cerr << "  Playback default unavailable: " << e.what() << "\n";
         }
         
         try {
             auto defaultCapture = enumerator.getDefaultDevice(DeviceType::Capture);
             std::wcout << L"  Capture:  " << defaultCapture.name << L"\n";
-        } catch (...) {
-            std::wcout << L"  Capture:  Not available\n";
+        } catch (const WasapiException& e) {
+            std::cerr << "  Capture default unavailable: " << e.what() << "\n";
         }
         
         std::wcout << L"\nDone!\n";

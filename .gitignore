@@ -1,29 +1,28 @@
-# ============================================================================
-# Python Artifacts
-# ============================================================================
-__pycache__/
-*.py[cod]
-*.egg-info/
+# Generated build, package, and log output
+/.builds/
+/.dist/
+/.logs/
+/build/
+/cmake-build-*/
 
-# ============================================================================
-# Common Backup and Temporary Files
-# ============================================================================
-*.old
-*.bak
+# CMake-generated files
+CMakeFiles/
+CMakeCache.txt
+cmake_install.cmake
+CTestTestfile.cmake
+Testing/
+
+# Visual Studio user files
+.vs/
+*.user
+*.suo
+
+# Local CMake configuration
+CMakeUserPresets.json
+
+# Temporary and backup files
 *.log
 *.tmp
 *.temp
-.clangd
-
-# ============================================================================
-# Hidden Directories
-# ============================================================================
-**/.*/
-
-# ============================================================================
-# Exceptions
-# ============================================================================
-!/.github/
-!/.github/**
-!/.gitattributes
-!/.gitignore
+*.bak
+*.old

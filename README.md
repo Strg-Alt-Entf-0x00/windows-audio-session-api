@@ -1,255 +1,158 @@
-# WASAPI - Windows Audio Library
+# WASAPI
 
-[![Version](https://img.shields.io/badge/version-0.9.2-blue.svg)](https://github.com/Strg-Alt-Entf-0x00/windows-audio-session-api)
-[![License](https://img.shields.io/badge/license-PolyForm%20Noncommercial-blue.svg)](LICENSE)
-[![C++](https://img.shields.io/badge/C++-20-orange.svg)](https://isocpp.org/)
-[![Platform](https://img.shields.io/badge/platform-Windows-lightgrey.svg)](https://www.microsoft.com/windows)
-
-WASAPI (Windows Audio Session API) implementation for audio applications. Built with C++20 for low-latency audio processing.
-
-## Features
-
-- **IAudioClient3** - Low-latency shared and exclusive modes
-- **Event-Driven Architecture** - Zero CPU polling, pure event-driven callbacks
-- **MMCSS Integration** - "Pro Audio" thread priority for real-time performance
-- **Hot-Plug Support** - Automatic device monitoring with IMMNotificationClient
-- **Audio Sessions** - Full session lifecycle events via IAudioSessionEvents
-- **Peak Metering** - Per-channel volume monitoring
-- **Sample Rate Conversion** - Automatic format conversion (AUTOCONVERTPCM)
-- **Modern C++20** - RAII, PIMPL pattern, concepts, and strong type safety
+WASAPI is a Windows-only C++20 library for audio playback, capture, and
+loopback capture. It provides audio-device enumeration, endpoint notifications,
+format negotiation and conversion, stream callbacks, volume controls, session
+events, and audio-position queries.
 
 ## Requirements
 
-- **CMake**: 3.20 or higher
-- **Compiler**: C++20 support required
-  - MSVC 2019 16.11+ (Visual Studio 2019)
-  - MSVC 2022 (recommended)
-- **Platform**: Windows 10 1809+ or Windows 11
-- **Windows SDK**: 10.0.17763.0 or higher
+- Windows 10 version 1607 or later
+- CMake 3.20 or later
+- Visual Studio 2022 with the C++ desktop workload and Windows SDK
+- Target architectures: x86, x64, and ARM64
 
-### Linked Libraries
-- `Ole32.lib` - COM infrastructure
-- `Avrt.lib` - Multimedia Class Scheduler Service (MMCSS)
+## Build, test, and package
 
-## Quick Start
-
-### Building
+`build.ps1` builds the library and examples, runs the available tests, installs
+the CMake package, verifies it with a separate consumer project, and creates a
+ZIP package. If `-Architecture` is omitted, the script targets the host
+architecture.
 
 ```powershell
-.\build.ps1
-.\build.ps1 -Configuration Debug
+.\build.ps1 -Architecture x86
+.\build.ps1 -Architecture x64
+.\build.ps1 -Architecture arm64
+.\build.ps1 -Configuration Debug -Architecture arm64
 ```
 
-### Basic Usage - Device Enumeration
+Outputs are kept separate by configuration and architecture:
+
+```text
+.builds\Release-x86\
+.builds\Release-x64\
+.builds\Release-arm64\
+.dist\Release-x86\
+.dist\Release-x64\
+.dist\Release-arm64\
+```
+
+The ZIP package is written to the matching `.dist` directory. Unit tests cover
+format conversion and public type validation; a separate test builds and runs
+a consumer against the installed package. CI builds all three architectures.
+On x64 CI runners, ARM64 binaries are cross-compiled and packaged but cannot
+be run there.
+
+To configure manually:
+
+```powershell
+cmake -S . -B .builds\Release-x64 -G "Visual Studio 17 2022" -A x64 `
+  -DWASAPI_ARCHITECTURE=x64 -DBUILD_EXAMPLES=ON -DBUILD_TESTING=ON
+cmake --build .builds\Release-x64 --config Release
+ctest --test-dir .builds\Release-x64 -C Release --output-on-failure
+```
+
+## CMake integration
+
+After installing a build, consume it with the exported CMake target:
+
+```cmake
+find_package(wasapi CONFIG REQUIRED)
+
+add_executable(audio_app main.cpp)
+target_link_libraries(audio_app PRIVATE wasapi::wasapi)
+```
+
+The package provides the public headers, static library, CMake target, and
+documentation. `wasapi/logger_adapter.h` is optional and requires the separate
+`core_logger` headers when included.
+
+## Basic playback
 
 ```cpp
-#include <wasapi/device_enumerator.h>
+#include <wasapi/device.h>
+
+#include <algorithm>
+#include <cstddef>
+#include <cstdint>
 #include <iostream>
 
 int main() {
-    wasapi::DeviceEnumerator enumerator;
-    
-    // List all audio devices
-    auto devices = enumerator.enumerate_all();
-    
-    for (const auto& device : devices) {
-        std::wcout << L"Device: " << device.name << L"\n";
-        std::wcout << L"  ID: " << device.id << L"\n";
-        std::wcout << L"  Type: " << (device.is_capture ? L"Input" : L"Output") << L"\n";
-        std::wcout << L"  Sample Rate: " << device.sample_rate << L" Hz\n";
-        std::wcout << L"  Channels: " << device.channels << L"\n\n";
-    }
-    
-    return 0;
-}
-```
+    try {
+        wasapi::DeviceConfig config;
+        config.deviceType = wasapi::DeviceType::Playback;
+        config.sampleRateHz = 48000;
+        config.channelCount = 2;
 
-### Audio Playback
+        auto device = wasapi::Device::create(config);
+        device->setCallback([channels = config.channelCount](
+                                float* buffer, uint32_t frames) {
+            std::fill_n(buffer, static_cast<std::size_t>(frames) * channels, 0.0f);
+        });
 
-```cpp
-#include <wasapi/device.h>
-
-int main() {
-    // Open default output device
-    wasapi::Device device(wasapi::DeviceType::Render, true);
-    
-    // Set audio callback
-    device.set_audio_callback([](float* buffer, size_t frames, size_t channels) {
-        // Fill buffer with audio data
-        for (size_t i = 0; i < frames * channels; ++i) {
-            buffer[i] = generate_audio_sample();
+        if (!device->start()) {
+            return 1;
         }
-    });
-    
-    // Start playback
-    device.start();
-    
-    // ... do work ...
-    
-    device.stop();
-    return 0;
+        std::cin.get();
+        device->stop();
+    } catch (const wasapi::WasapiException& error) {
+        std::cerr << error.what() << '\n';
+        return 1;
+    }
 }
 ```
 
-### Audio Recording
+Audio callbacks receive interleaved Float32 samples. `frameCount` is the number
+of frames, so the sample count is `frameCount * channelCount`. The callback
+runs on the real-time audio thread: avoid allocations, blocking, I/O, and
+exceptions. See `examples/playback_simple.cpp` for a complete playback
+example.
 
-```cpp
-#include <wasapi/device.h>
+## API overview
 
-int main() {
-    // Open default input device
-    wasapi::Device device(wasapi::DeviceType::Capture, true);
-    
-    // Set audio callback
-    device.set_audio_callback([](const float* buffer, size_t frames, size_t channels) {
-        // Process recorded audio
-        process_audio(buffer, frames, channels);
-    });
-    
-    // Start recording
-    device.start();
-    
-    // ... do work ...
-    
-    device.stop();
-    return 0;
-}
-```
+- `Device` opens and controls playback, capture, or loopback streams.
+- `DeviceEnumerator` lists endpoints and retrieves default devices.
+- `DeviceWatcher` reports endpoint additions, removals, and default-device
+  changes.
+- `DeviceConfig` selects the endpoint, stream type, sharing mode, format,
+  sample rate, channels, and requested buffer duration.
+- `Device::negotiatedAudioFormat()` reports the stream format selected by the
+  endpoint negotiation. Callbacks use Float32 samples.
+- Create, use, and destroy COM-backed objects on their owning application
+  thread.
+- Session callbacks run on a COM notification thread. Keep them thread-safe
+  and short; dispatch work that may block to an application-owned thread.
 
-### Hot-Plug Device Monitoring
-
-```cpp
-#include <wasapi/device_watcher.h>
-
-int main() {
-    wasapi::DeviceWatcher watcher;
-    
-    // Register callbacks
-    watcher.on_device_added([](const std::wstring& device_id) {
-        std::wcout << L"Device added: " << device_id << L"\n";
-    });
-    
-    watcher.on_device_removed([](const std::wstring& device_id) {
-        std::wcout << L"Device removed: " << device_id << L"\n";
-    });
-    
-    watcher.on_default_device_changed([](wasapi::DeviceType type) {
-        std::wcout << L"Default device changed\n";
-    });
-    
-    // ... application runs ...
-    
-    return 0;
-}
-```
-
-## CMake Integration
-
-```cmake
-include(FetchContent)
-FetchContent_Declare(wasapi
-    GIT_REPOSITORY https://github.com/Strg-Alt-Entf-0x00/windows-audio-session-api.git
-    GIT_TAG main
-)
-FetchContent_MakeAvailable(wasapi)
-
-add_executable(your_audio_app main.cpp)
-target_link_libraries(your_audio_app PRIVATE wasapi)
-```
-
-## Configuration Options
-
-| Option | Default | Description |
-|--------|---------|-------------|
-| `WASAPI_BUILD_EXAMPLES` | `OFF` | Build example programs |
-| `WASAPI_BUILD_TESTS` | `OFF` | Build unit tests |
-
-Build with examples:
-```bash
-cmake -DWASAPI_BUILD_EXAMPLES=ON ..
-```
+The requested buffer duration is a target. Windows and the endpoint determine
+the actual stream configuration and latency.
 
 ## Examples
 
-The library includes several example programs:
+The standalone examples are kept directly in `examples/`:
 
-- `enumerate_devices.cpp` - List all audio devices
-- `playback_simple.cpp` - Basic audio playback
-- `record_microphone.cpp` - Microphone recording
-- `record_loopback.cpp` - System audio capture
-- `full_duplex_echo.cpp` - Simultaneous I/O
-- `peak_meter.cpp` - Real-time audio level monitoring
-- `hot_plug_demo.cpp` - Device connection/disconnection handling
-- `session_events.cpp` - Audio session lifecycle tracking
+- `enumerate_devices.cpp` lists playback and capture endpoints.
+- `playback_simple.cpp` generates a playback signal.
+- `record_microphone.cpp` captures microphone input into a bounded in-memory
+  buffer.
+- `record_loopback.cpp` captures system audio into a bounded in-memory buffer.
+- `full_duplex_echo.cpp` routes microphone input to playback with a
+  single-producer/single-consumer ring buffer.
+- `hot_plug_demo.cpp` monitors endpoint changes.
+- `peak_meter.cpp` displays endpoint peak levels.
+- `session_events.cpp` monitors audio-session notifications.
 
-The build script compiles the examples, runs the format-converter test, and
-installs the CMake package.
+Examples compile as part of the build but are not run automatically because
+most require audio devices and user interaction. They are demonstrations, not
+hardware-independent integration tests.
 
-## Architecture
+## Tests
 
-### Key Components
-
-- **Device** - Core audio device abstraction with IAudioClient3
-- **DeviceEnumerator** - Device discovery and querying
-- **DeviceWatcher** - Hot-plug monitoring
-- **FormatConverter** - Automatic sample format conversion
-- **FormatNegotiator** - Format matching and negotiation
-
-### Threading Model
-
-- Main thread: Device control, enumeration
-- Audio thread: Real-time audio callbacks with MMCSS "Pro Audio" priority
-- Event thread: Hot-plug notifications and session events
-
-## Performance Considerations
-
-- Uses **IAudioClient3** for minimal latency (2-10ms possible)
-- **MMCSS** ensures real-time thread scheduling
-- Event-driven callbacks eliminate polling overhead
-- Lock-free audio callbacks for maximum performance
-- Automatic buffer management
-
-## Project Structure
-
-```
-wasapi-0.9.2/
-├── include/
-│   └── wasapi/
-│       ├── device.h
-│       ├── device_enumerator.h
-│       ├── device_watcher.h
-│       └── types.h
-├── src/
-│   ├── device.cpp
-│   ├── device_enumerator.cpp
-│   ├── device_watcher.cpp
-│   ├── format_converter.cpp
-│   ├── format_negotiator.cpp
-│   └── logger.cpp
-├── examples/
-├── build.ps1
-├── CMakeLists.txt
-├── CHANGELOG.md
-├── LICENSE
-└── README.md
-```
-
-## Troubleshooting
-
-### Audio Glitches
-- Ensure your audio callback is lock-free
-- Avoid memory allocations in the audio thread
-- Check CPU usage and system load
-
-### Device Not Found
-- Verify device is enabled in Windows Sound settings
-- Check device permissions
-- Ensure Windows Audio service is running
+Tests live under `tests/`. `tests/unit/` contains format-conversion and public
+type-validation tests; `tests/package-consumer/` validates the installed CMake
+package independently of the source tree. No physical audio device is
+required to run these tests.
 
 ## License
 
 This project is distributed under the
-[PolyForm Noncommercial License 1.0.0](LICENSE). Commercial licensing
-inquiries can be sent to the
-[project owner](https://github.com/Strg-Alt-Entf-0x00).
-
+[PolyForm Noncommercial License 1.0.0](LICENSE).

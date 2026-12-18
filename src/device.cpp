@@ -1,11 +1,11 @@
 /***************************************************************************
  * WASAPI - Windows Audio Library
  *
- * Device Implementation v2.0
+ * Device Implementation
  *
  * Features:
  * - IAudioClient3 for low-latency shared mode
- * - Event-driven architecture (no polling, zero CPU idle)
+ * - Event-driven audio processing
  * - MMCSS "Pro Audio" thread priority
  * - RAII resource management
  * - Format negotiation with intelligent fallback
@@ -20,8 +20,6 @@
  *
  * License: PolyForm Noncommercial License 1.0.0
  * Author: Strg-Alt-Entf-0x00
- * Date: 2026-06-08
- * Updated: 2026-06-19 (v2.0.0 - full feature expansion)
  ***************************************************************************/
 
 #include <wasapi/device.h>

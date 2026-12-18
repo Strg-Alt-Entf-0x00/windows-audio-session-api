@@ -6,13 +6,12 @@
  *
  * License: PolyForm Noncommercial License 1.0.0
  * Author: Strg-Alt-Entf-0x00
- * Date: 2026-06-08
- * Updated: 2026-06-19 (v2.0.0 - DeviceDisconnected, SessionExpired)
  ***************************************************************************/
 
 #include <stdexcept>
 #include <string>
 #include <system_error>
+#include <cstdio>
 #include <windows.h>
 #include <audioclient.h>  // For WASAPI error codes
 
@@ -25,7 +24,7 @@ enum class ErrorCode {
     Success = 0,
     DeviceNotFound,
     DeviceInUse,
-    DeviceDisconnected,    ///< NEW v2.0: Device was unplugged or session forcibly ended
+    DeviceDisconnected,    ///< Device was unplugged or session forcibly ended
     InvalidFormat,
     InvalidParameter,
     InitializationFailed,
@@ -35,7 +34,7 @@ enum class ErrorCode {
     Timeout,
     BufferUnderrun,
     BufferOverrun,
-    SessionExpired,        ///< NEW v2.0: Windows audio session terminated (e.g. exclusive-mode stolen)
+    SessionExpired,        ///< Windows audio session terminated (e.g. exclusive-mode takeover)
     ComError,
     UnknownError
 };
@@ -88,7 +87,8 @@ private:
 
     [[nodiscard]] static std::string formatHresultMessage(HRESULT hr, const std::string& context) {
         char hexStr[16];
-        snprintf(hexStr, sizeof(hexStr), "0x%08lX", static_cast<unsigned long>(hr));
+        std::snprintf(hexStr, sizeof(hexStr), "0x%08lX",
+                      static_cast<unsigned long>(hr));
 
         std::string message = context + " failed with HRESULT: " + hexStr;
 

@@ -17,8 +17,6 @@
  *
  * License: PolyForm Noncommercial License 1.0.0
  * Author: Strg-Alt-Entf-0x00
- * Date: 2026-06-08
- * Updated: 2026-06-19 (v2.0.0)
  ***************************************************************************/
 
 #include "types.h"
@@ -41,11 +39,11 @@ namespace wasapi {
  *   5. stop()                     - Stop streaming
  *   (Device destructor calls stop() + cleanup automatically)
  *
- * Thread-Safety:
- *   - All methods are thread-safe EXCEPT setCallback() and setSessionEventCallback()
- *   - setCallback() / setSessionEventCallback() must be called before start()
- *   - AudioCallback is invoked from the real-time audio thread
- *   - SessionEventCallback is invoked from a COM notification thread
+ * Threading:
+ *   - Create, control, and destroy the device on one application-owned thread.
+ *   - Set callbacks before start(); do not change them while streaming.
+ *   - AudioCallback runs on the real-time audio thread.
+ *   - SessionEventCallback runs on a COM notification thread.
  *
  * Example (Playback):
  * @code
@@ -259,7 +257,7 @@ public:
      * Returns all-zero AudioPosition if the device is not running
      * or the clock is unavailable.
      *
-     * Thread-Safety: Thread-safe. May be called from any thread.
+     * Call from the device's control thread.
      */
     [[nodiscard]] AudioPosition getPosition() const noexcept;
 

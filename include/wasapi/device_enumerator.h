@@ -22,7 +22,8 @@ namespace wasapi {
  * Discovers available audio devices on the system.
  * Uses IMMDeviceEnumerator for device discovery.
  * 
- * Thread-Safety: All methods are thread-safe
+ * Threading: Use and destroy each instance on the thread where it was
+ * constructed because it owns COM interfaces and apartment state.
  * 
  * Example Usage:
  * @code

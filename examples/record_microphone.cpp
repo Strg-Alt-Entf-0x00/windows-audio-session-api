@@ -15,6 +15,7 @@
 
 #include <wasapi/device.h>
 #include <wasapi/device_enumerator.h>
+#include <algorithm>
 #include <iostream>
 #include <vector>
 #include <iomanip>
@@ -71,15 +72,23 @@ int main() {
         std::cout << "\nCreating capture device..." << std::endl;
         auto device = Device::create(config);
         
-        // Recording buffer
-        std::vector<float> recording;
-        size_t frameCount = 0;
+        constexpr size_t maxRecordingSeconds = 60;
+        const size_t maxSamples =
+            static_cast<size_t>(config.sampleRateHz) * config.channelCount *
+            maxRecordingSeconds;
+        std::vector<float> recording(maxSamples);
+        size_t samplesRecorded = 0;
+        size_t framesRecorded = 0;
         
-        // Set capture callback
+        // Keep callback work bounded and avoid allocations on the audio thread.
         device->setCallback([&](float* buffer, uint32_t frames) {
-            // Append captured audio to recording buffer
-            recording.insert(recording.end(), buffer, buffer + frames);
-            frameCount += frames;
+            const size_t incomingSamples =
+                static_cast<size_t>(frames) * config.channelCount;
+            const size_t availableSamples = recording.size() - samplesRecorded;
+            const size_t copiedSamples = std::min(incomingSamples, availableSamples);
+            std::copy_n(buffer, copiedSamples, recording.data() + samplesRecorded);
+            samplesRecorded += copiedSamples;
+            framesRecorded += copiedSamples / config.channelCount;
         });
         
         // Start recording
@@ -87,6 +96,8 @@ int main() {
         device->start();
         
         std::cout << "\n🎤 RECORDING... Speak into your microphone!" << std::endl;
+        std::cout << "The example retains up to the first "
+                  << maxRecordingSeconds << " seconds." << std::endl;
         std::cout << "Press Enter to stop recording." << std::endl;
         std::cin.get();
         
@@ -97,15 +108,16 @@ int main() {
         std::cout << "\n==================================================" << std::endl;
         std::cout << "Recording Statistics:" << std::endl;
         std::cout << "==================================================" << std::endl;
-        std::cout << "  Samples Recorded: " << recording.size() << std::endl;
-        std::cout << "  Frames Recorded: " << frameCount << std::endl;
+        std::cout << "  Samples Recorded: " << samplesRecorded << std::endl;
+        std::cout << "  Frames Recorded: " << framesRecorded << std::endl;
         std::cout << "  Duration: " << std::fixed << std::setprecision(2)
-                  << (static_cast<double>(recording.size()) / config.sampleRateHz) 
+                  << (static_cast<double>(framesRecorded) / config.sampleRateHz)
                   << " seconds" << std::endl;
         
         // Calculate peak amplitude
         float peak = 0.0f;
-        for (float sample : recording) {
+        for (size_t i = 0; i < samplesRecorded; ++i) {
+            const float sample = recording[i];
             float abs_sample = std::abs(sample);
             if (abs_sample > peak) {
                 peak = abs_sample;
@@ -117,10 +129,14 @@ int main() {
         
         // Calculate RMS (loudness)
         double sumSquares = 0.0;
-        for (float sample : recording) {
+        for (size_t i = 0; i < samplesRecorded; ++i) {
+            const float sample = recording[i];
             sumSquares += static_cast<double>(sample) * static_cast<double>(sample);
         }
-        float rms = static_cast<float>(std::sqrt(sumSquares / recording.size()));
+        const float rms = samplesRecorded == 0
+            ? 0.0f
+            : static_cast<float>(std::sqrt(
+                  sumSquares / static_cast<double>(samplesRecorded)));
         
         std::cout << "  RMS Level: " << std::fixed << std::setprecision(4)
                   << rms << " (" << (rms * 100.0f) << "%)" << std::endl;

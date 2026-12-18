@@ -9,6 +9,8 @@
  ***************************************************************************/
 
 #include <wasapi/device.h>
+#include <algorithm>
+#include <cstdint>
 #include <iostream>
 #include <thread>
 #include <chrono>
@@ -16,6 +18,29 @@
 
 static std::atomic<bool> g_running{true};
 static std::atomic<bool> g_disconnected{false};
+static std::atomic<uint32_t> g_pendingEvents{0};
+
+static void reportPendingEvents() {
+    const uint32_t events =
+        g_pendingEvents.exchange(0, std::memory_order_acq_rel);
+    for (unsigned int index = 0; index < 32; ++index) {
+        if ((events & (1U << index)) == 0) {
+            continue;
+        }
+
+        switch (static_cast<wasapi::SessionEvent>(index)) {
+            case wasapi::SessionEvent::Disconnected:
+                std::cout << "\n  [EVENT] Session disconnected\n";
+                break;
+            case wasapi::SessionEvent::FormatChanged:
+                std::cout << "\n  [EVENT] Format changed\n";
+                break;
+            case wasapi::SessionEvent::VolumeChanged:
+                std::cout << "\n  [EVENT] Volume changed externally\n";
+                break;
+        }
+    }
+}
 
 int main() {
     std::cout << "WASAPI Session Event Monitor\n";
@@ -34,17 +59,12 @@ int main() {
 
         // Register session event callback BEFORE start()
         device->setSessionEventCallback([](wasapi::SessionEvent event) {
-            switch (event) {
-                case wasapi::SessionEvent::Disconnected:
-                    std::cout << "\n  [EVENT] Session DISCONNECTED - device lost!\n";
-                    g_disconnected.store(true, std::memory_order_release);
-                    break;
-                case wasapi::SessionEvent::FormatChanged:
-                    std::cout << "\n  [EVENT] Format changed\n";
-                    break;
-                case wasapi::SessionEvent::VolumeChanged:
-                    std::cout << "\n  [EVENT] Volume changed externally\n";
-                    break;
+            const auto eventIndex = static_cast<unsigned int>(event);
+            if (eventIndex < 32) {
+                g_pendingEvents.fetch_or(1U << eventIndex, std::memory_order_release);
+            }
+            if (event == wasapi::SessionEvent::Disconnected) {
+                g_disconnected.store(true, std::memory_order_release);
             }
         });
 
@@ -65,6 +85,7 @@ int main() {
         while (g_running.load(std::memory_order_acquire) &&
                !g_disconnected.load(std::memory_order_acquire))
         {
+            reportPendingEvents();
             auto pos = device->getPosition();
             std::cout << "\r  Position: " << pos.seconds << " s  |  "
                       << "Underruns: " << device->underrunCount()
@@ -73,6 +94,7 @@ int main() {
         }
 
         std::cout << "\n";
+        reportPendingEvents();
         device->stop();
 
         if (g_disconnected.load(std::memory_order_acquire)) {

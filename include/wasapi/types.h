@@ -6,8 +6,6 @@
  *
  * License: PolyForm Noncommercial License 1.0.0
  * Author: Strg-Alt-Entf-0x00
- * Date: 2026-06-08
- * Updated: 2026-06-19 (v2.0.0 - LatencyMode, AudioPosition, SessionEvent)
  ***************************************************************************/
 
 #include <cstdint>
@@ -132,7 +130,7 @@ struct DeviceInfo {
  * Use isValid() to verify before passing to create().
  */
 struct DeviceConfig {
-    std::wstring deviceId    = L"default";              ///< Device endpoint ID or L"default"
+    std::wstring deviceId    = L"default";              ///< Device endpoint ID or L"default"; must not be empty
     uint32_t     sampleRateHz = 48000;                  ///< Sample rate Hz (8000-192000)
     uint16_t     channelCount = 2;                      ///< Channels (1=Mono, 2=Stereo, 6=5.1, 8=7.1)
     AudioFormat  format       = AudioFormat::Float32;   ///< Sample format
@@ -145,9 +143,23 @@ struct DeviceConfig {
      * @return true if all parameters are in valid ranges.
      */
     [[nodiscard]] bool isValid() const noexcept {
-        return sampleRateHz  >= 8000  && sampleRateHz  <= 192000
-            && channelCount  >= 1     && channelCount  <= 32
-            && bufferSizeMs  >= 1     && bufferSizeMs  <= 1000;
+        const bool validDeviceType =
+            deviceType == DeviceType::Playback ||
+            deviceType == DeviceType::Capture ||
+            deviceType == DeviceType::Loopback;
+        const bool validShareMode =
+            shareMode == ShareMode::Shared || shareMode == ShareMode::Exclusive;
+        const bool validFormat =
+            format == AudioFormat::Float32 ||
+            format == AudioFormat::Int16 ||
+            format == AudioFormat::Int24 ||
+            format == AudioFormat::Int32;
+
+        return !deviceId.empty()
+            && sampleRateHz >= 8000 && sampleRateHz <= 192000
+            && channelCount >= 1 && channelCount <= 32
+            && bufferSizeMs >= 1 && bufferSizeMs <= 1000
+            && validDeviceType && validShareMode && validFormat;
     }
 };
 
@@ -202,7 +214,7 @@ using AudioCallback = std::function<void(float* buffer, uint32_t frameCount)>;
         case AudioFormat::Int16:   return 2;
         case AudioFormat::Int24:   return 4; // Packed in 32-bit container
         case AudioFormat::Int32:   return 4;
-        default:                   return 4;
+        default:                   return 0;
     }
 }
 
