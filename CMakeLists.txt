@@ -6,6 +6,11 @@ project(wasapi
     DESCRIPTION "Windows Audio Session API wrapper"
 )
 
+set(WASAPI_IS_TOP_LEVEL OFF)
+if(CMAKE_SOURCE_DIR STREQUAL PROJECT_SOURCE_DIR)
+    set(WASAPI_IS_TOP_LEVEL ON)
+endif()
+
 if(NOT WIN32)
     message(FATAL_ERROR "wasapi requires Windows.")
 endif()
@@ -69,7 +74,8 @@ endif()
 set(WASAPI_ARCHITECTURE "${_normalized_architecture}" CACHE STRING
     "Target architecture" FORCE)
 
-option(BUILD_EXAMPLES "Build the WASAPI examples" OFF)
+option(WASAPI_BUILD_EXAMPLES "Build the WASAPI examples" OFF)
+option(WASAPI_BUILD_TESTS "Build the WASAPI tests" ${WASAPI_IS_TOP_LEVEL})
 
 add_library(wasapi STATIC
     src/device.cpp
@@ -132,64 +138,66 @@ endfunction()
 
 wasapi_enable_warnings(wasapi)
 
-if(BUILD_EXAMPLES)
+if(WASAPI_BUILD_EXAMPLES)
     add_subdirectory(examples)
 endif()
 
-if(BUILD_TESTING)
+if(WASAPI_BUILD_TESTS AND BUILD_TESTING)
     add_subdirectory(tests)
 endif()
 
-install(TARGETS wasapi
-    EXPORT wasapi-targets
-    ARCHIVE DESTINATION "${CMAKE_INSTALL_LIBDIR}"
-    LIBRARY DESTINATION "${CMAKE_INSTALL_LIBDIR}"
-    RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}"
-    INCLUDES DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}"
-)
-install(DIRECTORY include/wasapi
-    DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}"
-    FILES_MATCHING PATTERN "*.h"
-)
-install(FILES README.md LICENSE CHANGELOG.md
-    DESTINATION "${CMAKE_INSTALL_DATADIR}/doc/wasapi"
-)
+if(WASAPI_IS_TOP_LEVEL)
+    install(TARGETS wasapi
+        EXPORT wasapi-targets
+        ARCHIVE DESTINATION "${CMAKE_INSTALL_LIBDIR}"
+        LIBRARY DESTINATION "${CMAKE_INSTALL_LIBDIR}"
+        RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}"
+        INCLUDES DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}"
+    )
+    install(DIRECTORY include/wasapi
+        DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}"
+        FILES_MATCHING PATTERN "*.h"
+    )
+    install(FILES README.md LICENSE CHANGELOG.md
+        DESTINATION "${CMAKE_INSTALL_DATADIR}/doc/wasapi"
+    )
 
-set(_wasapi_cmake_package_directory
-    "${CMAKE_INSTALL_LIBDIR}/cmake/wasapi")
-install(EXPORT wasapi-targets
-    FILE wasapi-targets.cmake
-    NAMESPACE wasapi::
-    DESTINATION "${_wasapi_cmake_package_directory}"
-)
+    set(_wasapi_cmake_package_directory
+        "${CMAKE_INSTALL_LIBDIR}/cmake/wasapi")
+    install(EXPORT wasapi-targets
+        FILE wasapi-targets.cmake
+        NAMESPACE wasapi::
+        DESTINATION "${_wasapi_cmake_package_directory}"
+    )
 
-configure_package_config_file(
-    cmake/wasapi-config.cmake.in
-    "${CMAKE_CURRENT_BINARY_DIR}/wasapi-config.cmake"
-    INSTALL_DESTINATION "${_wasapi_cmake_package_directory}"
-)
-write_basic_package_version_file(
-    "${CMAKE_CURRENT_BINARY_DIR}/wasapi-config-version.cmake"
-    VERSION "${PROJECT_VERSION}"
-    COMPATIBILITY SameMajorVersion
-)
-install(FILES
-    "${CMAKE_CURRENT_BINARY_DIR}/wasapi-config.cmake"
-    "${CMAKE_CURRENT_BINARY_DIR}/wasapi-config-version.cmake"
-    DESTINATION "${_wasapi_cmake_package_directory}"
-)
+    configure_package_config_file(
+        cmake/wasapi-config.cmake.in
+        "${CMAKE_CURRENT_BINARY_DIR}/wasapi-config.cmake"
+        INSTALL_DESTINATION "${_wasapi_cmake_package_directory}"
+    )
+    write_basic_package_version_file(
+        "${CMAKE_CURRENT_BINARY_DIR}/wasapi-config-version.cmake"
+        VERSION "${PROJECT_VERSION}"
+        COMPATIBILITY SameMajorVersion
+    )
+    install(FILES
+        "${CMAKE_CURRENT_BINARY_DIR}/wasapi-config.cmake"
+        "${CMAKE_CURRENT_BINARY_DIR}/wasapi-config-version.cmake"
+        DESTINATION "${_wasapi_cmake_package_directory}"
+    )
 
-set(CPACK_GENERATOR ZIP)
-set(CPACK_PACKAGE_NAME "wasapi")
-set(CPACK_PACKAGE_VERSION "${PROJECT_VERSION}")
-set(CPACK_PACKAGE_FILE_NAME
-    "wasapi-${PROJECT_VERSION}-${WASAPI_ARCHITECTURE}")
-set(CPACK_INCLUDE_TOPLEVEL_DIRECTORY ON)
-include(CPack)
+    set(CPACK_GENERATOR ZIP)
+    set(CPACK_PACKAGE_NAME "wasapi")
+    set(CPACK_PACKAGE_VERSION "${PROJECT_VERSION}")
+    set(CPACK_PACKAGE_FILE_NAME
+        "wasapi-${PROJECT_VERSION}-${WASAPI_ARCHITECTURE}")
+    set(CPACK_INCLUDE_TOPLEVEL_DIRECTORY ON)
+    include(CPack)
+endif()
 
 message(STATUS "WASAPI version:        ${PROJECT_VERSION}")
 message(STATUS "Target architecture:   ${WASAPI_ARCHITECTURE}")
 message(STATUS "C++ standard:          C++${CMAKE_CXX_STANDARD}")
 message(STATUS "Build type:            ${CMAKE_BUILD_TYPE}")
-message(STATUS "Build examples:        ${BUILD_EXAMPLES}")
-message(STATUS "Build tests:           ${BUILD_TESTING}")
+message(STATUS "Build examples:        ${WASAPI_BUILD_EXAMPLES}")
+message(STATUS "Build tests:           ${WASAPI_BUILD_TESTS}")

@@ -176,7 +176,8 @@ try {
         '-B', $buildDirectory,
         "-DCMAKE_INSTALL_PREFIX=$installDirectory",
         "-DWASAPI_ARCHITECTURE=$Architecture",
-        '-DBUILD_EXAMPLES=ON',
+        '-DWASAPI_BUILD_EXAMPLES=ON',
+        '-DWASAPI_BUILD_TESTS=ON',
         '-DBUILD_TESTING=ON'
     )
 

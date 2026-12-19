@@ -5,6 +5,11 @@ until included in a versioned release.
 
 ## [Unreleased]
 
+### Changed
+
+- Use project-scoped example and test options, and keep install/package rules
+  local to standalone WASAPI builds so optional consumers do not inherit them.
+
 ### Added
 
 - x86, x64, and ARM64 build configurations with architecture-specific ZIP

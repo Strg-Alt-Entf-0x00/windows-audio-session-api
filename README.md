@@ -37,6 +37,11 @@ a consumer against the installed package. CI builds all three architectures.
 On x64 CI runners, ARM64 binaries are cross-compiled and packaged but cannot
 be run there.
 
+When WASAPI is added as a CMake subproject, examples and tests are disabled by
+default and the parent project does not inherit WASAPI install or CPack rules.
+The `WASAPI_BUILD_EXAMPLES` and `WASAPI_BUILD_TESTS` options can explicitly
+enable its development targets.
+
 ## CMake integration
 
 After installing a build, consume it with the exported CMake target:
