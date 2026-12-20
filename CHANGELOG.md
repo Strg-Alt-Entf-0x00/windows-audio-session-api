@@ -3,6 +3,13 @@
 Notable project changes are recorded here. Entries remain under `Unreleased`
 until included in a versioned release.
 
+## [Unreleased]
+
+### Changed
+
+- Moved the infrastructure microbenchmark to `benchmarks/` and made it
+  independently opt-in with `WASAPI_BUILD_BENCHMARKS` (or `build.ps1 -Benchmarks`).
+
 ## [1.0.0]
 
 ### Added

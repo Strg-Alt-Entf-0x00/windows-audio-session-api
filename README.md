@@ -53,15 +53,17 @@ remain independent libraries that build cleanly on top of `wasapi`.
 
 ## Build, Test, and Package
 
-`build.ps1` builds the library, examples, unit tests, and benchmarks, runs CTest,
-installs the CMake package, verifies an independent `find_package(wasapi)` consumer,
-and builds an architecture-specific ZIP archive.
+`build.ps1` builds the library, examples, and unit tests, runs CTest, installs
+the CMake package, verifies an independent `find_package(wasapi)` consumer,
+and builds an architecture-specific ZIP archive. Benchmarks are separate and
+disabled by default; pass `-Benchmarks` to include their target in the build.
 
 ```powershell
 .\build.ps1 -Architecture x86
 .\build.ps1 -Architecture x64
 .\build.ps1 -Architecture arm64
 .\build.ps1 -Configuration Debug -Architecture x64
+.\build.ps1 -Architecture x64 -Benchmarks
 ```
 
 When consumed as a CMake subproject, examples and tests default to `OFF` and
@@ -148,7 +150,7 @@ int main() {
 - `tests/unit/test_audio_ring_buffer.cpp` — Wrap-around, zero-copy spans, XRuns, 1M-frame concurrent SPSC stress test
 - `tests/unit/test_clock_sync.cpp` — Single-stream & duplex clock drift, outlier rejection, 10-hour session stability, round-trip latency
 - `tests/unit/test_stream_recovery.cpp` — Hot-plug, default-device switch, format-change, and retry backoff state machine
-- `tests/benchmarks/bench_audio_infra.cpp` — Reproducible CPU & latency microbenchmarks
+- `benchmarks/bench_audio_infra.cpp` — Reproducible CPU & latency microbenchmarks
 - `tests/package-consumer/` — Installed CMake package consumer verification
 
 ## License

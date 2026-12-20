@@ -3,6 +3,6 @@ add_executable(wasapi_benchmarks
 )
 target_link_libraries(wasapi_benchmarks PRIVATE wasapi::wasapi)
 target_include_directories(wasapi_benchmarks PRIVATE
-    "${PROJECT_SOURCE_DIR}/src"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../src"
 )
 wasapi_enable_warnings(wasapi_benchmarks)

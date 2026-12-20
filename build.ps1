@@ -4,7 +4,8 @@ param(
     [string]$Configuration = 'Release',
     [ValidateSet('x86', 'x64', 'arm64')]
     [string]$Architecture,
-    [string]$Generator
+    [string]$Generator,
+    [switch]$Benchmarks
 )
 
 $ErrorActionPreference = 'Stop'
@@ -178,6 +179,7 @@ try {
         "-DWASAPI_ARCHITECTURE=$Architecture",
         '-DWASAPI_BUILD_EXAMPLES=ON',
         '-DWASAPI_BUILD_TESTS=ON',
+        "-DWASAPI_BUILD_BENCHMARKS=$($Benchmarks.IsPresent)",
         '-DBUILD_TESTING=ON'
     )
 

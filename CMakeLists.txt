@@ -76,6 +76,7 @@ set(WASAPI_ARCHITECTURE "${_normalized_architecture}" CACHE STRING
 
 option(WASAPI_BUILD_EXAMPLES "Build the WASAPI examples" OFF)
 option(WASAPI_BUILD_TESTS "Build the WASAPI tests" ${WASAPI_IS_TOP_LEVEL})
+option(WASAPI_BUILD_BENCHMARKS "Build the WASAPI benchmarks" OFF)
 
 add_library(wasapi STATIC
     src/clock_sync.cpp
@@ -149,6 +150,10 @@ if(WASAPI_BUILD_TESTS AND BUILD_TESTING)
     add_subdirectory(tests)
 endif()
 
+if(WASAPI_BUILD_BENCHMARKS)
+    add_subdirectory(benchmarks)
+endif()
+
 if(WASAPI_IS_TOP_LEVEL)
     install(TARGETS wasapi
         EXPORT wasapi-targets
@@ -204,4 +209,5 @@ if(WASAPI_IS_TOP_LEVEL)
     message(STATUS "  Architecture: ${WASAPI_ARCHITECTURE}")
     message(STATUS "  Examples: ${WASAPI_BUILD_EXAMPLES}")
     message(STATUS "  Tests: ${WASAPI_BUILD_TESTS}")
+    message(STATUS "  Benchmarks: ${WASAPI_BUILD_BENCHMARKS}")
 endif()
