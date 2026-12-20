@@ -1,94 +1,65 @@
 /***************************************************************************
- * WASAPI Example - Device Enumeration
- * 
- * Lists all available audio devices
- * 
+ * WASAPI Example - Device Enumeration & Capability Inspection
+ *
+ * Lists all active playback and capture endpoints along with their native
+ * mix format and IAudioClient3 shared-mode period capabilities.
+ *
  * License: PolyForm Noncommercial License 1.0.0
  ***************************************************************************/
 
 #include <wasapi/device_enumerator.h>
-#include <iostream>
 #include <iomanip>
+#include <iostream>
 
 int main() {
     try {
         using namespace wasapi;
-        
-        std::wcout << L"=== WASAPI Device Enumeration Example ===\n\n";
-        
+
+        std::wcout << L"=== WASAPI Device Enumeration & Capabilities ===\n\n";
         DeviceEnumerator enumerator;
-        
-        // Enumerate playback devices
-        std::wcout << L"PLAYBACK DEVICES:\n";
-        std::wcout << L"─────────────────────────────────────────\n";
-        
-        auto playbackDevices = enumerator.enumerateDevices(DeviceType::Playback);
-        
-        if (playbackDevices.empty()) {
-            std::wcout << L"  No playback devices found.\n";
-        } else {
-            for (size_t i = 0; i < playbackDevices.size(); ++i) {
-                const auto& device = playbackDevices[i];
-                std::wcout << L"  [" << i << L"] " << device.name;
-                if (device.isDefault) {
-                    std::wcout << L" (DEFAULT)";
-                }
-                std::wcout << L"\n";
-                std::wcout << L"      ID: " << device.id << L"\n";
+
+        auto printSection = [&](const wchar_t* title, DeviceType type) {
+            std::wcout << title << L":\n";
+            std::wcout << L"-----------------------------------------\n";
+            const auto devices = enumerator.enumerateDevices(type);
+            if (devices.empty()) {
+                std::wcout << L"  No devices found.\n\n";
+                return;
             }
-        }
-        
-        std::wcout << L"\n";
-        
-        // Enumerate capture devices
-        std::wcout << L"CAPTURE DEVICES (Microphones):\n";
-        std::wcout << L"─────────────────────────────────────────\n";
-        
-        auto captureDevices = enumerator.enumerateDevices(DeviceType::Capture);
-        
-        if (captureDevices.empty()) {
-            std::wcout << L"  No capture devices found.\n";
-        } else {
-            for (size_t i = 0; i < captureDevices.size(); ++i) {
-                const auto& device = captureDevices[i];
-                std::wcout << L"  [" << i << L"] " << device.name;
-                if (device.isDefault) {
-                    std::wcout << L" (DEFAULT)";
+            for (size_t i = 0; i < devices.size(); ++i) {
+                const auto& device = devices[i];
+                std::wcout << L"  [" << i << L"] " << device.name
+                           << (device.isDefault ? L" (DEFAULT)" : L"") << L"\n"
+                           << L"      ID: " << device.id << L"\n";
+                try {
+                    const auto caps = enumerator.getDeviceCapabilities(device.id, type);
+                    std::cout << "      Mix Format: " << caps.mixFormat.sampleRateHz << " Hz, "
+                              << caps.mixFormat.channelCount << " ch, "
+                              << getFormatName(caps.mixFormat.format)
+                              << " (mask=0x" << std::hex << caps.mixFormat.effectiveChannelMask()
+                              << std::dec << ")\n";
+                    if (caps.sharedDefaultPeriodFrames > 0) {
+                        std::cout << "      Shared Period: default=" << caps.sharedDefaultPeriodFrames
+                                  << " fr, min=" << caps.sharedMinPeriodFrames
+                                  << " fr, max=" << caps.sharedMaxPeriodFrames
+                                  << " fr, lowLatency="
+                                  << (caps.supportsLowLatencyShared ? "yes" : "no") << "\n";
+                    }
+                } catch (const WasapiException&) {
+                    std::cout << "      Capabilities: unavailable\n";
                 }
-                std::wcout << L"\n";
-                std::wcout << L"      ID: " << device.id << L"\n";
             }
-        }
-        
-        std::wcout << L"\n";
-        
-        // Get default devices
-        std::wcout << L"DEFAULT DEVICES:\n";
-        std::wcout << L"─────────────────────────────────────────\n";
-        
-        try {
-            auto defaultPlayback = enumerator.getDefaultDevice(DeviceType::Playback);
-            std::wcout << L"  Playback: " << defaultPlayback.name << L"\n";
-        } catch (const WasapiException& e) {
-            std::cerr << "  Playback default unavailable: " << e.what() << "\n";
-        }
-        
-        try {
-            auto defaultCapture = enumerator.getDefaultDevice(DeviceType::Capture);
-            std::wcout << L"  Capture:  " << defaultCapture.name << L"\n";
-        } catch (const WasapiException& e) {
-            std::cerr << "  Capture default unavailable: " << e.what() << "\n";
-        }
-        
-        std::wcout << L"\nDone!\n";
-        
+            std::wcout << L"\n";
+        };
+
+        printSection(L"PLAYBACK DEVICES", DeviceType::Playback);
+        printSection(L"CAPTURE DEVICES", DeviceType::Capture);
+
         return 0;
-    }
-    catch (const wasapi::WasapiException& e) {
+    } catch (const wasapi::WasapiException& e) {
         std::cerr << "WASAPI Error: " << e.what() << "\n";
         return 1;
-    }
-    catch (const std::exception& e) {
+    } catch (const std::exception& e) {
         std::cerr << "Error: " << e.what() << "\n";
         return 1;
     }

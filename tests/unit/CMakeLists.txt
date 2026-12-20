@@ -6,13 +6,18 @@ target_include_directories(wasapi_unit_tests PRIVATE
     "${PROJECT_SOURCE_DIR}/src"
 )
 wasapi_enable_warnings(wasapi_unit_tests)
-
 add_test(NAME WasapiFormatConverter COMMAND wasapi_unit_tests)
 
-add_executable(wasapi_types_tests
-    test_types.cpp
+foreach(test_name IN ITEMS
+    types
+    format_negotiation
+    audio_ring_buffer
+    clock_sync
+    stream_recovery
 )
-target_link_libraries(wasapi_types_tests PRIVATE wasapi::wasapi)
-wasapi_enable_warnings(wasapi_types_tests)
-
-add_test(NAME WasapiPublicTypes COMMAND wasapi_types_tests)
+    set(target "wasapi_${test_name}_tests")
+    add_executable("${target}" "test_${test_name}.cpp")
+    target_link_libraries("${target}" PRIVATE wasapi::wasapi)
+    wasapi_enable_warnings("${target}")
+    add_test(NAME "Wasapi_${test_name}" COMMAND "${target}")
+endforeach()

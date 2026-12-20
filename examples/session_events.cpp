@@ -1,113 +1,140 @@
 /***************************************************************************
- * WASAPI Example: Session Event Monitoring
+ * WASAPI Example - Session Events & Automatic Device Recovery
  *
- * Demonstrates IAudioSessionEvents integration.
- * Detects when Windows disconnects the audio session (device unplug,
- * exclusive-mode takeover, service restart, etc.).
+ * Demonstrates:
+ * - IAudioSessionEvents + DeviceWatcher integration
+ * - StreamRecoveryPlanner deciding between reopen and default-device switch
+ * - Device::reopen() / Device::switchDevice() live recovery
  *
- * Usage: Start this, then unplug your audio device or change the default.
+ * License: PolyForm Noncommercial License 1.0.0
  ***************************************************************************/
 
 #include <wasapi/device.h>
+#include <wasapi/device_watcher.h>
+#include <wasapi/stream_recovery.h>
+
 #include <algorithm>
-#include <cstdint>
-#include <iostream>
-#include <thread>
-#include <chrono>
 #include <atomic>
+#include <chrono>
+#include <cstdint>
+#include <iomanip>
+#include <iostream>
+#include <mutex>
+#include <queue>
+#include <thread>
 
-static std::atomic<bool> g_running{true};
-static std::atomic<bool> g_disconnected{false};
-static std::atomic<uint32_t> g_pendingEvents{0};
-
-static void reportPendingEvents() {
-    const uint32_t events =
-        g_pendingEvents.exchange(0, std::memory_order_acq_rel);
-    for (unsigned int index = 0; index < 32; ++index) {
-        if ((events & (1U << index)) == 0) {
-            continue;
-        }
-
-        switch (static_cast<wasapi::SessionEvent>(index)) {
-            case wasapi::SessionEvent::Disconnected:
-                std::cout << "\n  [EVENT] Session disconnected\n";
-                break;
-            case wasapi::SessionEvent::FormatChanged:
-                std::cout << "\n  [EVENT] Format changed\n";
-                break;
-            case wasapi::SessionEvent::VolumeChanged:
-                std::cout << "\n  [EVENT] Volume changed externally\n";
-                break;
-        }
-    }
-}
+using namespace wasapi;
 
 int main() {
-    std::cout << "WASAPI Session Event Monitor\n";
-    std::cout << "Streaming silence on default playback device.\n";
-    std::cout << "Unplug the device or change defaults to trigger events.\n";
-    std::cout << "Press Enter to quit.\n\n";
+    std::cout << "WASAPI Session Event & Recovery Monitor\n"
+              << "Streaming silence on default playback device.\n"
+              << "Unplug the device or change Windows default to test live recovery.\n"
+              << "Press Enter to quit.\n\n";
 
     try {
-        wasapi::DeviceConfig config;
-        config.deviceType   = wasapi::DeviceType::Playback;
+        DeviceConfig config;
+        config.deviceId     = L"default";
+        config.deviceType   = DeviceType::Playback;
         config.sampleRateHz = 48000;
         config.channelCount = 2;
-        config.bufferSizeMs = wasapi::toMs(wasapi::LatencyMode::Normal);
+        config.bufferSizeMs = toMs(LatencyMode::Normal);
 
-        auto device = wasapi::Device::create(config);
+        auto device = Device::create(config);
+        StreamRecoveryPlanner planner(
+            config.deviceId,
+            device->deviceInfo().id,
+            config.deviceType,
+            config.deviceRole);
 
-        // Register session event callback BEFORE start()
-        device->setSessionEventCallback([](wasapi::SessionEvent event) {
-            const auto eventIndex = static_cast<unsigned int>(event);
-            if (eventIndex < 32) {
-                g_pendingEvents.fetch_or(1U << eventIndex, std::memory_order_release);
-            }
-            if (event == wasapi::SessionEvent::Disconnected) {
-                g_disconnected.store(true, std::memory_order_release);
-            }
+        std::mutex eventMutex;
+        std::queue<SessionEventInfo> sessionEvents;
+        std::queue<DeviceChangeInfo> deviceEvents;
+
+        device->setSessionEventCallback([&](const SessionEventInfo& info) {
+            std::lock_guard<std::mutex> lock(eventMutex);
+            sessionEvents.push(info);
         });
 
-        // Silence callback
-        device->setCallback([](float* buffer, uint32_t frameCount) {
-            std::fill_n(buffer, static_cast<size_t>(frameCount) * 2, 0.0f);
+        DeviceWatcher watcher([&](const DeviceChangeInfo& info) {
+            std::lock_guard<std::mutex> lock(eventMutex);
+            deviceEvents.push(info);
+        });
+
+        device->setCallback([](float* buffer, uint32_t frameCount, const AudioCallbackInfo& info) {
+            std::fill_n(buffer, static_cast<size_t>(frameCount) * info.channelCount, 0.0f);
         });
 
         device->start();
 
-        // Spawn Enter-key reader
-        std::thread inputThread([]() {
+        std::atomic<bool> running{true};
+        std::thread inputThread([&]() {
             std::cin.get();
-            g_running.store(false, std::memory_order_release);
+            running.store(false, std::memory_order_release);
         });
 
-        // Main loop: print position + underrun status
-        while (g_running.load(std::memory_order_acquire) &&
-               !g_disconnected.load(std::memory_order_acquire))
-        {
-            reportPendingEvents();
-            auto pos = device->getPosition();
-            std::cout << "\r  Position: " << pos.seconds << " s  |  "
-                      << "Underruns: " << device->underrunCount()
-                      << "  " << std::flush;
+        auto executeRecovery = [&](const RecoveryDecision& decision) {
+            if (decision.action == RecoveryAction::None ||
+                decision.action == RecoveryAction::GiveUp)
+            {
+                return;
+            }
+            if (decision.delayMs > 0) {
+                std::this_thread::sleep_for(std::chrono::milliseconds(decision.delayMs));
+            }
+            try {
+                if (decision.action == RecoveryAction::SwitchToDefaultDevice) {
+                    std::cout << "\n  [RECOVERY] Switching to default endpoint...\n";
+                    device->switchDevice(L"default", true);
+                } else if (decision.action == RecoveryAction::ReopenSameDevice) {
+                    std::cout << "\n  [RECOVERY] Reopening endpoint...\n";
+                    device->reopen(true);
+                } else if (decision.action == RecoveryAction::ResetStream) {
+                    device->reset();
+                }
+                planner.onStreamRecovered(device->deviceInfo().id);
+                std::wcout << L"  [RECOVERY] Active on: " << device->deviceInfo().name << L"\n";
+            } catch (const WasapiException& err) {
+                std::cerr << "\n  [RECOVERY] Attempt failed: " << err.what() << "\n";
+                (void)planner.onRecoveryFailed(decision.action, decision.targetDeviceId);
+            }
+        };
+
+        while (running.load(std::memory_order_acquire)) {
+            std::queue<SessionEventInfo> localSessions;
+            std::queue<DeviceChangeInfo> localDevices;
+            {
+                std::lock_guard<std::mutex> lock(eventMutex);
+                std::swap(localSessions, sessionEvents);
+                std::swap(localDevices, deviceEvents);
+            }
+
+            while (!localSessions.empty()) {
+                const auto evt = localSessions.front();
+                localSessions.pop();
+                executeRecovery(planner.onSessionEvent(evt));
+            }
+            while (!localDevices.empty()) {
+                const auto chg = localDevices.front();
+                localDevices.pop();
+                executeRecovery(planner.onDeviceChange(chg));
+            }
+
+            const auto pos   = device->getPosition();
+            const auto stats = device->getStatistics();
+            std::cout << "\r  Pos: " << std::fixed << std::setprecision(2) << pos.seconds
+                      << " s | Underruns: " << stats.underrunCount
+                      << " | Healthy: " << (device->isStreamHealthy() ? "yes" : "no")
+                      << "   " << std::flush;
             std::this_thread::sleep_for(std::chrono::milliseconds(200));
         }
 
         std::cout << "\n";
-        reportPendingEvents();
+        watcher.stop();
         device->stop();
-
-        if (g_disconnected.load(std::memory_order_acquire)) {
-            std::cout << "Session was disconnected. Exiting.\n";
-        }
-
-        g_running.store(false, std::memory_order_release);
         inputThread.join();
-
-    } catch (const wasapi::WasapiException& e) {
+        return 0;
+    } catch (const WasapiException& e) {
         std::cerr << "WASAPI Error: " << e.what() << "\n";
         return 1;
     }
-
-    return 0;
 }

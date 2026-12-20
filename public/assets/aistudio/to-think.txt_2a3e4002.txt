@@ -1,0 +1,191 @@
+WASAPI – Erweiterung der Audio-Infrastruktur
+Projekt
+
+windows-audio-session-api
+
+Zielplattform
+Windows 10
+Windows 11
+C++20
+Native Windows Audio APIs
+Keine zwingenden externen Audio-Processing-Abhängigkeiten
+1. Grundlegende Architekturentscheidung
+
+Das Projekt bleibt eine eigenständige WASAPI-Library.
+
+Es soll keine monolithische Audio-Processing-Engine werden.
+
+Die Library stellt die Audio-Infrastruktur bereit, auf der separate Audio-Processing-Komponenten aufbauen können.
+
+Eigene Komponenten wie:
+
+Acoustic Echo Cancellation (AEC)
+Noise Suppression (NS)
+Automatic Gain Control (AGC)
+Voice Activity Detection (VAD)
+DSP
+
+bleiben eigenständige Projekte.
+
+Die WASAPI-Library darf keine Abhängigkeit von diesen Komponenten besitzen.
+
+2. Bestehende Funktionalität erhalten
+
+Vorhandene Implementierungen und APIs sollen zunächst analysiert werden.
+
+Keine unnötige Neuentwicklung bereits funktionierender Komponenten.
+
+Insbesondere erhalten und verbessern:
+
+WASAPI Capture
+WASAPI Render
+Shared Mode
+Exclusive Mode
+Event-driven Audio
+Loopback Capture
+Audio Device Enumeration
+Device Notifications
+Audio Sessions
+MMCSS Integration
+Peak Metering
+Full-Duplex-Unterstützung
+Bestehende Formatkonvertierung
+
+Bestehende öffentliche APIs möglichst rückwärtskompatibel halten.
+das ist veraltet wir arbeiten immer auf einem cleanen stand ohne rückwertskopatibel zu sein 
+wir wollen keinen unnötigen code die leute sollen einfach auf die neuste versiuon mit
+mirigieren müssen, wir halten unsern code immer technisch state of teh art und rein 
+immer klare apis ein aktueller stand. 
+
+3. Audio Format Negotiation
+
+Eine vollständige und robuste Audio Format Negotiation implementieren.
+
+Anforderungen
+Unterstützung unterschiedlicher Samplerates.
+Unterstützung unterschiedlicher Kanalanzahlen.
+Unterstützung von PCM und IEEE Float.
+Unterstützung unterschiedlicher Sample-Bit-Tiefen.
+Berücksichtigung von Channel Masks.
+Shared- und Exclusive-Mode-spezifische Formatprüfung.
+Prüfung unterstützter Formate über die entsprechenden WASAPI-Schnittstellen.
+Berücksichtigung des Default Mix Formats.
+Unterstützung von Format-Fallbacks.
+Klare Fehlerbehandlung bei nicht unterstützten Formaten.
+Architektur
+
+Die Anwendung definiert ihre bevorzugten Formate und Prioritäten.
+
+Die WASAPI-Library übernimmt:
+
+Formatprüfung.
+Formatverhandlung.
+Auswahl eines unterstützten Geräteformats.
+Initialisierung mit dem ausgewählten Format.
+Rückmeldung des tatsächlich verwendeten Formats.
+
+Die Library darf keine stillschweigende Formatänderung vornehmen.
+
+Das tatsächlich verwendete Format muss jederzeit abfragbar sein.
+
+Wichtige Unterscheidung
+
+Shared Mode und Exclusive Mode müssen separat behandelt werden.
+
+Im Shared Mode kann die Windows Audio Engine Formatkonvertierungen übernehmen.
+
+Im Exclusive Mode müssen die Formatbeschränkungen des Audiogeräts berücksichtigt werden.
+
+Formatkonvertierung
+
+Die Formatverhandlung und die eigentliche Sample-Rate-Konvertierung sollen architektonisch getrennt bleiben.
+
+Eine spätere Integration eines eigenständigen Resampling-Moduls muss möglich sein.
+
+4. Weitere Infrastruktur-Erweiterungen analysieren
+
+Prüfen, welche der folgenden Funktionen bereits vorhanden sind und welche verbessert oder ergänzt werden sollten:
+
+Audio Synchronization
+Audio Clock Synchronization
+Capture-/Render-Clock-Synchronisierung
+Clock Drift Detection
+Clock Drift Correction
+Buffer Management
+Effiziente Audio Buffer Verwaltung
+Konfigurierbare Buffer-Größen
+Buffer Underrun Detection
+Buffer Overrun Detection
+Minimierung unnötiger Speicheroperationen
+Latency
+Capture Latency Measurement
+Render Latency Measurement
+Round-Trip Latency Measurement
+Verfügbare WASAPI-Timing-Informationen nutzen
+Audio Devices
+Robuste Device Notifications
+Device Hot-Plug
+Device Removal Handling
+Default Device Changes
+Robuste Wiederherstellung nach Gerätewechsel
+Echtzeitverarbeitung
+Echtzeitgeeignete Threading-Architektur
+Minimierung von Locks im Audio-Callback
+Keine unnötigen dynamischen Speicherallokationen im Echtzeitpfad
+MMCSS-Integration überprüfen und optimieren
+5. Qualitätsanforderungen
+
+Performance und Zuverlässigkeit haben hohe Priorität.
+
+Ziele:
+
+Möglichst geringe Latenz.
+Deterministisches Buffer-Verhalten.
+Minimale CPU-Auslastung.
+Keine unnötigen Speicherallokationen im Echtzeitpfad.
+Keine blockierenden Operationen im Audio-Callback.
+Robustes Fehler- und Gerätewechsel-Handling.
+Keine hörbaren Audio-Glitches unter normaler Systemlast.
+Hohe Stabilität bei langen Audio-Sessions.
+6. Entwicklungsregeln
+Möglichst vollständig eigene Implementierungen.
+Keine fremden Audio-Processing-Engines als Pflichtabhängigkeit.
+Keine unnötigen Drittanbieter-Bibliotheken.
+Windows SDK und dokumentierte Windows-Schnittstellen dürfen verwendet werden.
+Keine undokumentierten Windows-Interna als Grundlage der Kernfunktionalität.
+Moderne C++20-Implementierungen.
+Saubere Trennung zwischen öffentlicher API und interner Implementierung.
+Bestehende Architektur nicht ohne technischen Grund umbauen.
+7. Tests und Benchmarks
+
+Für jede neue Funktion Tests implementieren.
+
+Insbesondere:
+
+Format Negotiation mit unterschiedlichen Audioformaten.
+Shared vs. Exclusive Mode.
+Nicht unterstützte Formate.
+Format-Fallbacks.
+Gerätewechsel während einer Audio-Session.
+Capture-/Render-Synchronisierung.
+Clock Drift.
+Buffer Underruns.
+Längere Audio-Sessions.
+CPU- und Latenz-Benchmarks.
+
+Performancevergleiche nur unter reproduzierbaren Bedingungen durchführen.
+
+8. Erwartetes Ergebnis
+
+Vor der Implementierung:
+
+Bestehende Repository-Struktur analysieren.
+Bereits vorhandene Funktionalität identifizieren.
+Fehlende Funktionen dokumentieren.
+Architektur und Implementierungsplan erstellen.
+
+Anschließend schrittweise implementieren.
+
+Keine unnötigen Änderungen an bestehenden Komponenten.
+
+Das Ziel ist eine hochwertige, eigenständige native Windows-Audio-Infrastruktur für Windows 10 und Windows 11.

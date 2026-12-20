@@ -1,9 +1,9 @@
 cmake_minimum_required(VERSION 3.20)
 
 project(wasapi
-    VERSION 0.9.2
+    VERSION 1.0.0
     LANGUAGES CXX
-    DESCRIPTION "Windows Audio Session API wrapper"
+    DESCRIPTION "Windows Audio Session API infrastructure library"
 )
 
 set(WASAPI_IS_TOP_LEVEL OFF)
@@ -78,12 +78,15 @@ option(WASAPI_BUILD_EXAMPLES "Build the WASAPI examples" OFF)
 option(WASAPI_BUILD_TESTS "Build the WASAPI tests" ${WASAPI_IS_TOP_LEVEL})
 
 add_library(wasapi STATIC
+    src/clock_sync.cpp
     src/device.cpp
     src/device_enumerator.cpp
     src/device_watcher.cpp
-    src/logger.cpp
     src/format_converter.cpp
+    src/format_negotiation.cpp
     src/format_negotiator.cpp
+    src/logger.cpp
+    src/stream_recovery.cpp
     src/com_initializer.h
     src/format_converter.h
     src/format_negotiator.h

@@ -2,88 +2,51 @@
 /***************************************************************************
  * WASAPI - Windows Audio Library
  *
- * Main Device Interface
+ * Main Audio Device Interface
  *
  * Features:
- * - IAudioClient3 for low-latency shared mode
- * - Event-driven architecture (no polling)
- * - MMCSS thread priority support
- * - Automatic buffer management
- * - Robust error handling
- * - Peak level metering (IAudioMeterInformation)
- * - Per-channel volume control (IAudioStreamVolume)
- * - Session lifecycle events (IAudioSessionEvents)
- * - Stream position (IAudioClock)
+ * - IAudioClient3 low-latency shared mode (InitializeSharedAudioStream)
+ * - Exclusive mode with hardware buffer alignment handling
+ * - Event-driven real-time audio thread with COM & MMCSS Pro Audio priority
+ * - Full Audio Format Negotiation (Shared & Exclusive) with zero silent changes
+ * - Zero-allocation, lock-free real-time audio callback path
+ * - Per-callback hardware QPC timestamps & discontinuity flags
+ * - Accurate latency measurement (IAudioClient::GetStreamLatency / periods)
+ * - Underrun / overrun / callback CPU load diagnostics
+ * - Stream position (IAudioClock) & dynamic rate adjustment (IAudioClockAdjustment)
+ * - Session lifecycle events (IAudioSessionEvents) & clean device recovery
+ * - Per-session volume, per-channel volume, and endpoint peak metering
  *
  * License: PolyForm Noncommercial License 1.0.0
  * Author: Strg-Alt-Entf-0x00
  ***************************************************************************/
 
-#include "types.h"
 #include "error.h"
+#include "types.h"
 #include <memory>
 
 namespace wasapi {
 
 /**
- * @brief Audio device: playback, capture, or loopback.
- *
- * Represents a fully initialized WASAPI audio endpoint.
- * Use Device::create() to construct (factory pattern).
+ * @brief Native Windows WASAPI audio device (playback, capture, or loopback).
  *
  * Lifecycle:
- *   1. Device::create(config)     - Initialize and negotiate format
- *   2. setCallback(callback)      - Provide audio data handler
- *   3. setSessionEventCallback()  - Optionally handle disconnects
- *   4. start()                    - Begin audio streaming
- *   5. stop()                     - Stop streaming
- *   (Device destructor calls stop() + cleanup automatically)
+ *   1. Device::create(config)     - Acquire endpoint, negotiate format, init stream
+ *   2. setCallback(callback)      - Register real-time audio callback
+ *   3. setSessionEventCallback()  - Optionally handle disconnects / format changes
+ *   4. start()                    - Prime buffer and start real-time audio thread
+ *   5. stop()                     - Stop audio thread and WASAPI stream
  *
  * Threading:
- *   - Create, control, and destroy the device on one application-owned thread.
- *   - Set callbacks before start(); do not change them while streaming.
- *   - AudioCallback runs on the real-time audio thread.
- *   - SessionEventCallback runs on a COM notification thread.
- *
- * Example (Playback):
- * @code
- * wasapi::DeviceConfig config;
- * config.deviceId     = L"default";
- * config.sampleRateHz = 48000;
- * config.channelCount = 2;
- * config.bufferSizeMs = wasapi::toMs(wasapi::LatencyMode::Low);
- *
- * auto device = wasapi::Device::create(config);
- *
- * device->setSessionEventCallback([](wasapi::SessionEvent e) {
- *     if (e == wasapi::SessionEvent::Disconnected) { // handle }
- * });
- *
- * device->setCallback([](float* buf, uint32_t frames) {
- *     // fill buf with audio samples (stereo interleaved float32)
- * });
- *
- * device->start();
- * // ... audio running ...
- * device->stop();
- * @endcode
+ *   - Create, control, and destroy the Device on one application-owned thread.
+ *   - AudioCallback runs on the MMCSS real-time audio thread.
+ *   - SessionEventCallback runs on a COM notification thread (or RT exit path).
  */
 class Device {
 public:
-    // -----------------------------------------------------------------------
-    // Construction
-    // -----------------------------------------------------------------------
-
-    /**
-     * @brief Create and initialize an audio device.
-     *
-     * @param config  Device configuration (validated before use).
-     * @return        Initialized Device ready for setCallback() + start().
-     * @throws WasapiException if device creation or format negotiation fails.
-     */
+    /// Create and initialize an audio device according to config.
     [[nodiscard]] static std::unique_ptr<Device> create(const DeviceConfig& config);
 
-    /// Destructor: calls stop() and releases all resources.
     ~Device();
 
     Device(const Device&) = delete;
@@ -92,174 +55,121 @@ public:
     Device& operator=(Device&&) noexcept;
 
     // -----------------------------------------------------------------------
-    // Core streaming control
+    // Streaming control & recovery
     // -----------------------------------------------------------------------
 
-    /**
-     * @brief Start audio streaming.
-     *
-     * Primes the buffer and starts the real-time audio thread.
-     *
-     * @return true if started (or already running).
-     * @throws WasapiException if callback not set, or IAudioClient::Start() fails.
-     *
-     * Preconditions:
-     *   - setCallback() must have been called.
-     *   - Device must not already be running.
-     */
+    /// Start audio streaming. Throws WasapiException if callback is unset or Start() fails.
     bool start();
 
-    /**
-     * @brief Stop audio streaming.
-     *
-     * Signals the audio thread to stop and waits for it to terminate.
-     * Safe to call multiple times or from a different thread.
-     */
-    void stop();
+    /// Stop audio streaming and join the real-time audio thread. Safe to call repeatedly.
+    void stop() noexcept;
+
+    /// Fast stream reset (Stop -> Reset -> Start if previously running).
+    void reset();
 
     /**
-     * @brief Fast buffer reset without full reinitialization.
+     * @brief Reopen and renegotiate the stream on the configured endpoint.
      *
-     * Implements the WASAPI pattern: Stop -> Reset -> Prime -> Start.
-     * Approximately 10ms vs 100-350ms for full reinit.
-     *
-     * Use cases: underrun recovery, clearing stale data, quick restart.
-     * @throws WasapiException if Reset() fails.
+     * Useful after SessionEvent::FormatChanged, SessionEvent::Disconnected,
+     * or DeviceInvalidated. Preserves registered callbacks and restarts
+     * streaming if the device was active (or requested via restartIfStopped).
      */
-    void reset();
+    void reopen(bool autoStart = true);
+
+    /**
+     * @brief Switch this Device instance to a new endpoint ID (or L"default")
+     *        and renegotiate the stream format cleanly.
+     */
+    void switchDevice(const std::wstring& newDeviceId, bool autoStart = true);
 
     // -----------------------------------------------------------------------
     // Callbacks
     // -----------------------------------------------------------------------
 
-    /**
-     * @brief Set the audio data callback.
-     *
-     * Must be called before start(). Cannot be changed while running.
-     * The callback runs on the real-time audio thread:
-     *   - No heap allocation
-     *   - No blocking operations
-     *   - No exceptions
-     *
-     * @param callback  Audio processing function.
-     * @throws WasapiException if device is currently running.
-     */
+    /// Set the real-time audio data callback (must be called while stopped).
     void setCallback(AudioCallback callback);
 
-    /**
-     * @brief Set a session lifecycle event callback.
-     *
-     * Notified when the audio session is disconnected, the format changes,
-     * or the volume is changed externally by Windows.
-     *
-     * The most important case: SessionEvent::Disconnected - means the device
-     * was unplugged or exclusive-mode was taken. The audio thread will stop
-     * silently; handle this event to inform the user or switch devices.
-     *
-     * Thread-Safety: Must be called before start(). The callback itself
-     * is invoked from a COM notification thread - must be thread-safe.
-     *
-     * @param cb  Callback function (nullptr to clear).
-     */
-    void setSessionEventCallback(SessionEventCallback cb);
+    /// Set the session lifecycle event callback (must be called while stopped).
+    void setSessionEventCallback(SessionEventCallback callback);
 
     // -----------------------------------------------------------------------
-    // Status and diagnostics
+    // Format, status, latency, and diagnostics
     // -----------------------------------------------------------------------
 
-    /// Returns true if the audio stream is currently active.
+    /// Returns true if the audio stream is currently active and running.
     [[nodiscard]] bool isRunning() const noexcept;
 
-    /// Returns approximate current audio latency in milliseconds.
-    [[nodiscard]] uint32_t latencyMs() const noexcept;
+    /// Returns false if the RT loop observed a fatal device invalidation/service stop.
+    [[nodiscard]] bool isStreamHealthy() const noexcept;
 
-    /// Returns the device metadata (id, name, type, isDefault).
+    /// Returns the resolved endpoint metadata (id is always the real IMMDevice endpoint ID).
     [[nodiscard]] DeviceInfo deviceInfo() const;
 
-    /// Returns the format negotiated for the audio endpoint.
-    [[nodiscard]] NegotiatedAudioFormat negotiatedAudioFormat() const noexcept;
+    /// Returns the complete, transparent format negotiation report.
+    [[nodiscard]] NegotiatedFormat negotiatedFormat() const noexcept;
 
-    /// Returns the effective configuration (may differ from requested due to format negotiation).
+    /// Convenience accessor for the active client stream format (negotiatedFormat().stream).
+    [[nodiscard]] AudioStreamFormat streamFormat() const noexcept;
+
+    /// Returns the requested configuration used to create/reopen the device.
     [[nodiscard]] const DeviceConfig& config() const noexcept;
 
-    /// Returns the count of buffer underruns (playback) or overruns (capture) since last reset.
-    [[nodiscard]] uint32_t underrunCount() const noexcept;
+    /// Returns the active negotiated channel count.
+    [[nodiscard]] uint16_t channelCount() const noexcept;
+
+    /// Returns the active negotiated sample rate in Hz.
+    [[nodiscard]] uint32_t sampleRateHz() const noexcept;
+
+    /// Returns the actual endpoint buffer capacity in frames.
+    [[nodiscard]] uint32_t bufferFrames() const noexcept;
+
+    /// Returns detailed WASAPI latency measurements (stream latency, period, buffer, padding).
+    [[nodiscard]] LatencyInfo getLatencyInfo() const noexcept;
+
+    /// Returns a lock-free snapshot of XRun, packet, and callback CPU statistics.
+    [[nodiscard]] StreamStatistics getStatistics() const noexcept;
+
+    /// Resets diagnostic counters (underruns, overruns, peak callback duration).
+    void resetStatistics() noexcept;
+
+    // -----------------------------------------------------------------------
+    // Clock & dynamic sample-rate adjustment
+    // -----------------------------------------------------------------------
+
+    /// Returns an atomic stream position and 100-ns QPC snapshot via IAudioClock.
+    [[nodiscard]] AudioPosition getPosition() const noexcept;
+
+    /// Returns true if IAudioClockAdjustment is active (Shared Playback with enableRateAdjust).
+    [[nodiscard]] bool supportsRateAdjustment() const noexcept;
+
+    /**
+     * @brief Dynamically adjust the playback clock rate via IAudioClockAdjustment::SetSampleRate().
+     *
+     * Use with DuplexClockSynchronizer::update().recommendedRenderRateHz for
+     * drift-free full-duplex synchronization without external resampling.
+     *
+     * @throws WasapiException(ErrorCode::RateAdjustmentUnsupported) if unavailable.
+     */
+    void setSampleRate(float sampleRateHz);
 
     // -----------------------------------------------------------------------
     // Volume control (Playback only)
     // -----------------------------------------------------------------------
 
-    /**
-     * @brief Set master session volume.
-     * @param level  [0.0, 1.0]  (0.0 = silence, 1.0 = full)
-     * @throws WasapiException if not available (capture device or exclusive mode).
-     */
     void setVolume(float level);
-
-    /// Returns master session volume [0.0, 1.0].
     [[nodiscard]] float getVolume() const;
-
-    /// Mute/unmute the session.
     void setMuted(bool muted);
-
-    /// Returns true if the session is currently muted.
     [[nodiscard]] bool isMuted() const;
 
-    /**
-     * @brief Set per-channel volume (independent L/R/surround control).
-     *
-     * Uses IAudioStreamVolume for fine-grained per-channel attenuation.
-     *
-     * @param channel  Zero-based channel index (0=Left, 1=Right, etc.)
-     * @param level    [0.0, 1.0]
-     * @throws WasapiException if channel index out of range or not available.
-     */
     void setChannelVolume(uint16_t channel, float level);
-
-    /**
-     * @brief Get per-channel volume.
-     * @param channel  Zero-based channel index.
-     * @return         Volume level [0.0, 1.0].
-     * @throws WasapiException if channel index out of range or not available.
-     */
     [[nodiscard]] float getChannelVolume(uint16_t channel) const;
-
-    /// Returns the configured number of audio channels.
-    [[nodiscard]] uint16_t getChannelCount() const noexcept;
 
     // -----------------------------------------------------------------------
     // Peak metering
     // -----------------------------------------------------------------------
 
-    /**
-     * @brief Get the endpoint peak level since the last call.
-     *
-     * Uses IAudioMeterInformation. Returns the highest sample magnitude
-     * recorded on the endpoint since the previous call.
-     *
-     * Note: Measures the entire endpoint mix, not just this session.
-     *       Only meaningful in Shared mode. Returns 0.0f in Exclusive mode.
-     *
-     * @return Peak sample value [0.0, 1.0]. Returns 0.0f if not available.
-     */
+    /// Returns the endpoint peak level [0.0, 1.0] via IAudioMeterInformation (0.0f if unavailable).
     [[nodiscard]] float getPeakLevel() const noexcept;
-
-    // -----------------------------------------------------------------------
-    // Stream position (IAudioClock)
-    // -----------------------------------------------------------------------
-
-    /**
-     * @brief Get the current stream position.
-     *
-     * Returns the number of frames played/captured since start(),
-     * with a high-resolution QPC timestamp for synchronization.
-     *
-     * Returns all-zero AudioPosition if the device is not running
-     * or the clock is unavailable.
-     *
-     * Call from the device's control thread.
-     */
-    [[nodiscard]] AudioPosition getPosition() const noexcept;
 
 private:
     explicit Device(const DeviceConfig& config);
