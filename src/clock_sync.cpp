@@ -140,8 +140,10 @@ double ClockDriftMonitor::predictFrameAtQpc(uint64_t qpcPosition100ns) const noe
     const double rate = current_.effectiveSampleRateHz > 0.0
         ? current_.effectiveSampleRateHz
         : static_cast<double>(config_.nominalSampleRateHz);
-    const double dtSeconds =
-        (static_cast<double>(qpcPosition100ns) - static_cast<double>(lastQpc_)) / kHnsPerSecond;
+    const int64_t deltaQpc = (qpcPosition100ns >= lastQpc_)
+        ? static_cast<int64_t>(qpcPosition100ns - lastQpc_)
+        : -static_cast<int64_t>(lastQpc_ - qpcPosition100ns);
+    const double dtSeconds = static_cast<double>(deltaQpc) / kHnsPerSecond;
     return static_cast<double>(lastFrames_) + dtSeconds * rate;
 }
 

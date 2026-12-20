@@ -119,6 +119,9 @@ DeviceEnumerator::DeviceEnumerator(DeviceEnumerator&&) noexcept = default;
 DeviceEnumerator& DeviceEnumerator::operator=(DeviceEnumerator&&) noexcept = default;
 
 std::vector<DeviceInfo> DeviceEnumerator::enumerateDevices(DeviceType type, DeviceRole role) {
+    if (!pimpl_) {
+        throw WasapiException(ErrorCode::NotInitialized, "DeviceEnumerator has been moved from");
+    }
     std::lock_guard<std::mutex> lock(pimpl_->mutex_);
 
     const EDataFlow flow = Impl::toDataFlow(type);
@@ -161,6 +164,9 @@ std::vector<DeviceInfo> DeviceEnumerator::enumerateDevices(DeviceType type, Devi
 }
 
 DeviceInfo DeviceEnumerator::getDefaultDevice(DeviceType type, DeviceRole role) {
+    if (!pimpl_) {
+        throw WasapiException(ErrorCode::NotInitialized, "DeviceEnumerator has been moved from");
+    }
     std::lock_guard<std::mutex> lock(pimpl_->mutex_);
 
     ComPtr<IMMDevice> device;
@@ -182,6 +188,9 @@ DeviceInfo DeviceEnumerator::getDefaultDevice(DeviceType type, DeviceRole role) 
 }
 
 DeviceInfo DeviceEnumerator::getDeviceById(const std::wstring& deviceId, DeviceRole role) {
+    if (!pimpl_) {
+        throw WasapiException(ErrorCode::NotInitialized, "DeviceEnumerator has been moved from");
+    }
     std::lock_guard<std::mutex> lock(pimpl_->mutex_);
 
     ComPtr<IMMDevice> device;
@@ -215,6 +224,9 @@ DeviceInfo DeviceEnumerator::getDeviceById(const std::wstring& deviceId, DeviceR
 }
 
 bool DeviceEnumerator::deviceExists(const std::wstring& deviceId) noexcept {
+    if (!pimpl_) {
+        return false;
+    }
     try {
         std::lock_guard<std::mutex> lock(pimpl_->mutex_);
         ComPtr<IMMDevice> device;
@@ -233,6 +245,9 @@ DeviceCapabilities DeviceEnumerator::getDeviceCapabilities(
     DeviceType type,
     DeviceRole role)
 {
+    if (!pimpl_) {
+        throw WasapiException(ErrorCode::NotInitialized, "DeviceEnumerator has been moved from");
+    }
     std::lock_guard<std::mutex> lock(pimpl_->mutex_);
 
     ComPtr<IMMDevice> device = pimpl_->acquireDevice(deviceId, type, role);
@@ -289,6 +304,9 @@ bool DeviceEnumerator::isFormatSupported(
         return false;
     }
 
+    if (!pimpl_) {
+        throw WasapiException(ErrorCode::NotInitialized, "DeviceEnumerator has been moved from");
+    }
     std::lock_guard<std::mutex> lock(pimpl_->mutex_);
 
     ComPtr<IMMDevice> device = pimpl_->acquireDevice(deviceId, type, role);

@@ -45,6 +45,10 @@ struct RingBufferRegions {
 /**
  * @brief Lock-free SPSC interleaved Float32 audio frame ring buffer.
  */
+#ifdef _MSC_VER
+#pragma warning(push)
+#pragma warning(disable : 4324) // Structure intentionally padded for cache-line alignment
+#endif
 class AudioRingBuffer {
 public:
     static constexpr size_t kCacheLineBytes = 64;
@@ -293,5 +297,8 @@ private:
     alignas(kCacheLineBytes) std::atomic<uint64_t> overrunFrames_{0};
     alignas(kCacheLineBytes) std::atomic<uint64_t> underrunFrames_{0};
 };
+#ifdef _MSC_VER
+#pragma warning(pop)
+#endif
 
 } // namespace wasapi

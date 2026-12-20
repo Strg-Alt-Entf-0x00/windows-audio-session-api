@@ -16,9 +16,10 @@
 #include <wasapi/format_negotiation.h>
 #include <wasapi/types.h>
 
-#include <audioclient.h>
+#include <windows.h>
 #include <mmreg.h>
 #include <ksmedia.h>
+#include <audioclient.h>
 #include <wrl/client.h>
 #include <optional>
 

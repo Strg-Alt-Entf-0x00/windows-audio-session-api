@@ -93,6 +93,19 @@ namespace {
     return wholeSeconds * sampleRateHz + fracFrames;
 }
 
+/// Overflow-safe conversion from QPC ticks to 100-nanosecond units.
+/// Avoids 53-bit double/MSVC-long-double precision loss after long system uptime.
+[[nodiscard]] uint64_t qpcTicksTo100ns(int64_t ticks, int64_t frequency) noexcept {
+    if (ticks <= 0 || frequency <= 0) {
+        return 0;
+    }
+    const uint64_t uTicks       = static_cast<uint64_t>(ticks);
+    const uint64_t uFreq        = static_cast<uint64_t>(frequency);
+    const uint64_t wholeSeconds = uTicks / uFreq;
+    const uint64_t remainder    = uTicks % uFreq;
+    return wholeSeconds * 10'000'000ULL + (remainder * 10'000'000ULL) / uFreq;
+}
+
 /// Thread-local RAII guard for MMCSS priority (always registers & reverts on the audio thread).
 class MmcssGuard {
 public:
@@ -880,44 +893,52 @@ struct Device::Impl {
                 continue;
             }
 
+            if (!deviceBuffer || !callback_) {
+                const HRESULT hrRel =
+                    renderClient_->ReleaseBuffer(availableFrames, AUDCLNT_BUFFERFLAGS_SILENT);
+                if (FAILED(hrRel) && isFatalStreamHresult(hrRel)) {
+                    return true;
+                }
+                renderedFrames += availableFrames;
+                totalFramesProcessed_.fetch_add(availableFrames, std::memory_order_relaxed);
+                continue;
+            }
+
             LARGE_INTEGER t0{};
             LARGE_INTEGER t1{};
             QueryPerformanceCounter(&t0);
 
-            if (callback_) {
-                const uint64_t seq = callbackCount_.fetch_add(1, std::memory_order_relaxed) + 1;
+            const uint64_t seq = callbackCount_.fetch_add(1, std::memory_order_relaxed) + 1;
+            const uint64_t qpc100ns = qpcTicksTo100ns(t0.QuadPart, qpcFrequency_);
 
-                // Process in bounded chunks <= bufferFrames_ so conversionBuffer_ never overflows.
-                UINT32 framesRemaining = availableFrames;
-                UINT32 frameOffset     = 0;
+            // Process in bounded chunks <= bufferFrames_ so conversionBuffer_ never overflows.
+            UINT32 framesRemaining = availableFrames;
+            UINT32 frameOffset     = 0;
 
-                while (framesRemaining > 0) {
-                    const UINT32 chunkFrames = std::min(framesRemaining, bufferFrames_);
-                    const size_t chunkSamples =
-                        static_cast<size_t>(chunkFrames) * fmt.channelCount;
+            while (framesRemaining > 0) {
+                const UINT32 chunkFrames = std::min(framesRemaining, bufferFrames_);
+                const size_t chunkSamples =
+                    static_cast<size_t>(chunkFrames) * fmt.channelCount;
 
-                    AudioCallbackInfo info;
-                    info.sampleRateHz         = fmt.sampleRateHz;
-                    info.channelCount         = fmt.channelCount;
-                    info.devicePositionFrames = renderedFrames + frameOffset;
-                    info.qpcTimestamp100ns    = static_cast<uint64_t>(
-                        (static_cast<long double>(t0.QuadPart) * 10'000'000.0L) /
-                        static_cast<long double>(qpcFrequency_));
-                    info.callbackSequence     = seq;
+                AudioCallbackInfo info;
+                info.sampleRateHz         = fmt.sampleRateHz;
+                info.channelCount         = fmt.channelCount;
+                info.devicePositionFrames = renderedFrames + frameOffset;
+                info.qpcTimestamp100ns    = qpc100ns;
+                info.callbackSequence     = seq;
 
-                    BYTE* chunkDst = deviceBuffer + static_cast<size_t>(frameOffset) * bytesPerFrame;
+                BYTE* chunkDst = deviceBuffer + static_cast<size_t>(frameOffset) * bytesPerFrame;
 
-                    if (fmt.format == AudioFormat::Float32) {
-                        callback_(reinterpret_cast<float*>(chunkDst), chunkFrames, info);
-                    } else {
-                        float* scratch = conversionBuffer_.data();
-                        callback_(scratch, chunkFrames, info);
-                        convertFloatToDevice(scratch, chunkDst, chunkSamples);
-                    }
-
-                    frameOffset     += chunkFrames;
-                    framesRemaining -= chunkFrames;
+                if (fmt.format == AudioFormat::Float32) {
+                    callback_(reinterpret_cast<float*>(chunkDst), chunkFrames, info);
+                } else {
+                    float* scratch = conversionBuffer_.data();
+                    callback_(scratch, chunkFrames, info);
+                    convertFloatToDevice(scratch, chunkDst, chunkSamples);
                 }
+
+                frameOffset     += chunkFrames;
+                framesRemaining -= chunkFrames;
             }
 
             QueryPerformanceCounter(&t1);
@@ -939,6 +960,7 @@ struct Device::Impl {
     bool captureLoop() noexcept {
         const AudioStreamFormat& fmt = negotiation_.negotiated.stream;
         const size_t bytesPerFrame   = fmt.bytesPerFrame();
+        const bool   isExclusive     = (config_.shareMode == ShareMode::Exclusive);
         const DWORD  waitTimeoutMs   = 100U;
 
         while (!shouldStop_.load(std::memory_order_acquire)) {
@@ -955,23 +977,31 @@ struct Device::Impl {
             }
 
             UINT32 packetFrames = 0;
-            HRESULT hr = captureClient_->GetNextPacketSize(&packetFrames);
-            if (FAILED(hr)) {
-                if (isFatalStreamHresult(hr)) {
-                    return true;
+            if (!isExclusive) {
+                const HRESULT hrNext = captureClient_->GetNextPacketSize(&packetFrames);
+                if (FAILED(hrNext)) {
+                    if (isFatalStreamHresult(hrNext)) {
+                        return true;
+                    }
+                    continue;
                 }
-                continue;
             }
 
-            while (packetFrames > 0 && !shouldStop_.load(std::memory_order_acquire)) {
+            while ((isExclusive || packetFrames > 0) &&
+                   !shouldStop_.load(std::memory_order_acquire))
+            {
                 BYTE*  deviceBuffer   = nullptr;
                 UINT32 numFrames      = 0;
                 DWORD  flags          = 0;
                 UINT64 devicePosition = 0;
                 UINT64 qpcPosition    = 0;
 
-                hr = captureClient_->GetBuffer(
+                HRESULT hr = captureClient_->GetBuffer(
                     &deviceBuffer, &numFrames, &flags, &devicePosition, &qpcPosition);
+                if (hr == AUDCLNT_S_BUFFER_EMPTY) {
+                    // Per WASAPI contract: do not call ReleaseBuffer on AUDCLNT_S_BUFFER_EMPTY.
+                    break;
+                }
                 if (FAILED(hr)) {
                     if (isFatalStreamHresult(hr)) {
                         return true;
@@ -979,7 +1009,8 @@ struct Device::Impl {
                     break;
                 }
 
-                const bool isSilent        = (flags & AUDCLNT_BUFFERFLAGS_SILENT) != 0;
+                const bool isSilent =
+                    ((flags & AUDCLNT_BUFFERFLAGS_SILENT) != 0) || (deviceBuffer == nullptr);
                 const bool isDiscontinuity = (flags & AUDCLNT_BUFFERFLAGS_DATA_DISCONTINUITY) != 0;
                 const bool isTsError       = (flags & AUDCLNT_BUFFERFLAGS_TIMESTAMP_ERROR) != 0;
 
@@ -1050,6 +1081,11 @@ struct Device::Impl {
 
                 totalFramesProcessed_.fetch_add(numFrames, std::memory_order_relaxed);
 
+                if (isExclusive) {
+                    // Exclusive event-driven capture delivers one hardware period per wake.
+                    break;
+                }
+
                 hr = captureClient_->GetNextPacketSize(&packetFrames);
                 if (FAILED(hr)) {
                     if (isFatalStreamHresult(hr)) {
@@ -1084,6 +1120,9 @@ Device::Device(Device&&) noexcept = default;
 Device& Device::operator=(Device&&) noexcept = default;
 
 bool Device::start() {
+    if (!pimpl_) {
+        throw WasapiException(ErrorCode::NotInitialized, "Device has been moved from");
+    }
     if (pimpl_->running_.load(std::memory_order_acquire)) {
         return true;
     }
@@ -1102,6 +1141,11 @@ bool Device::start() {
     pimpl_->registerSessionEvents();
     pimpl_->primePlaybackBuffer();
 
+    // Clear any stale signal left by a previous stop() before starting the stream.
+    if (pimpl_->audioEvent_) {
+        ResetEvent(pimpl_->audioEvent_);
+    }
+
     const HRESULT hr = pimpl_->audioClient_->Start();
     WASAPI_CHECK_HR(hr, "Failed to start IAudioClient");
 
@@ -1109,8 +1153,10 @@ bool Device::start() {
     pimpl_->shouldStop_.store(false, std::memory_order_release);
     pimpl_->running_.store(true, std::memory_order_release);
 
-    pimpl_->audioThread_ = std::thread([this]() {
-        pimpl_->audioThreadFunction();
+    // Capture the stable Impl pointer so moving Device while running remains safe.
+    Impl* const impl = pimpl_.get();
+    pimpl_->audioThread_ = std::thread([impl]() {
+        impl->audioThreadFunction();
     });
 
     WASAPI_LOG_INFO("Audio streaming started");
@@ -1131,6 +1177,9 @@ void Device::stop() noexcept {
 }
 
 void Device::reset() {
+    if (!pimpl_) {
+        throw WasapiException(ErrorCode::NotInitialized, "Device has been moved from");
+    }
     const bool wasRunning = pimpl_->running_.load(std::memory_order_acquire);
     if (wasRunning || pimpl_->audioThread_.joinable()) {
         stop();
@@ -1152,6 +1201,9 @@ void Device::reset() {
 }
 
 void Device::reopen(bool autoStart) {
+    if (!pimpl_) {
+        throw WasapiException(ErrorCode::NotInitialized, "Device has been moved from");
+    }
     const bool wasRunning = pimpl_->running_.load(std::memory_order_acquire);
     stop();
     pimpl_->releaseResources();
@@ -1164,6 +1216,9 @@ void Device::reopen(bool autoStart) {
 }
 
 void Device::switchDevice(const std::wstring& newDeviceId, bool autoStart) {
+    if (!pimpl_) {
+        throw WasapiException(ErrorCode::NotInitialized, "Device has been moved from");
+    }
     if (newDeviceId.empty()) {
         throw WasapiException(ErrorCode::InvalidParameter, "Target deviceId must not be empty");
     }
@@ -1172,6 +1227,9 @@ void Device::switchDevice(const std::wstring& newDeviceId, bool autoStart) {
 }
 
 void Device::setCallback(AudioCallback callback) {
+    if (!pimpl_) {
+        throw WasapiException(ErrorCode::NotInitialized, "Device has been moved from");
+    }
     if (pimpl_->running_.load(std::memory_order_acquire)) {
         throw WasapiException(ErrorCode::AlreadyInitialized,
             "Cannot change audio callback while running; call stop() first");
@@ -1180,6 +1238,9 @@ void Device::setCallback(AudioCallback callback) {
 }
 
 void Device::setSessionEventCallback(SessionEventCallback callback) {
+    if (!pimpl_) {
+        throw WasapiException(ErrorCode::NotInitialized, "Device has been moved from");
+    }
     if (pimpl_->running_.load(std::memory_order_acquire)) {
         throw WasapiException(ErrorCode::AlreadyInitialized,
             "Cannot change session event callback while running; call stop() first");
@@ -1197,31 +1258,35 @@ bool Device::isStreamHealthy() const noexcept {
 }
 
 DeviceInfo Device::deviceInfo() const {
+    if (!pimpl_) {
+        throw WasapiException(ErrorCode::NotInitialized, "Device has been moved from");
+    }
     return pimpl_->deviceInfo_;
 }
 
 NegotiatedFormat Device::negotiatedFormat() const noexcept {
-    return pimpl_->negotiation_.negotiated;
+    return pimpl_ ? pimpl_->negotiation_.negotiated : NegotiatedFormat{};
 }
 
 AudioStreamFormat Device::streamFormat() const noexcept {
-    return pimpl_->negotiation_.negotiated.stream;
+    return pimpl_ ? pimpl_->negotiation_.negotiated.stream : AudioStreamFormat{};
 }
 
 const DeviceConfig& Device::config() const noexcept {
-    return pimpl_->config_;
+    static const DeviceConfig kEmptyConfig{};
+    return pimpl_ ? pimpl_->config_ : kEmptyConfig;
 }
 
 uint16_t Device::channelCount() const noexcept {
-    return pimpl_->negotiation_.negotiated.stream.channelCount;
+    return pimpl_ ? pimpl_->negotiation_.negotiated.stream.channelCount : 0;
 }
 
 uint32_t Device::sampleRateHz() const noexcept {
-    return pimpl_->negotiation_.negotiated.stream.sampleRateHz;
+    return pimpl_ ? pimpl_->negotiation_.negotiated.stream.sampleRateHz : 0;
 }
 
 uint32_t Device::bufferFrames() const noexcept {
-    return pimpl_->bufferFrames_;
+    return pimpl_ ? pimpl_->bufferFrames_ : 0;
 }
 
 LatencyInfo Device::getLatencyInfo() const noexcept {
@@ -1332,11 +1397,15 @@ bool Device::supportsRateAdjustment() const noexcept {
 }
 
 void Device::setSampleRate(float sampleRateHz) {
+    if (!pimpl_) {
+        throw WasapiException(ErrorCode::NotInitialized, "Device has been moved from");
+    }
     if (!pimpl_->clockAdjustment_) {
         throw WasapiException(ErrorCode::RateAdjustmentUnsupported,
             "IAudioClockAdjustment unavailable (enable enableRateAdjust in Shared Playback mode)");
     }
-    if (sampleRateHz < static_cast<float>(kMinSampleRateHz) ||
+    if (!std::isfinite(sampleRateHz) ||
+        sampleRateHz < static_cast<float>(kMinSampleRateHz) ||
         sampleRateHz > static_cast<float>(kMaxSampleRateHz))
     {
         throw WasapiException(ErrorCode::InvalidParameter,
@@ -1350,15 +1419,19 @@ void Device::setSampleRate(float sampleRateHz) {
 }
 
 void Device::setVolume(float level) {
-    if (!pimpl_->simpleVolume_) {
+    if (!pimpl_ || !pimpl_->simpleVolume_) {
         throw WasapiException(ErrorCode::NotInitialized, "Volume control not available");
+    }
+    if (!std::isfinite(level) || level < 0.0f || level > 1.0f) {
+        throw WasapiException(ErrorCode::InvalidParameter,
+            "Volume level must be finite and within [0.0, 1.0]");
     }
     const HRESULT hr = pimpl_->simpleVolume_->SetMasterVolume(level, nullptr);
     WASAPI_CHECK_HR(hr, "Failed to set volume");
 }
 
 float Device::getVolume() const {
-    if (!pimpl_->simpleVolume_) {
+    if (!pimpl_ || !pimpl_->simpleVolume_) {
         throw WasapiException(ErrorCode::NotInitialized, "Volume control not available");
     }
     float level = 0.0f;
@@ -1368,7 +1441,7 @@ float Device::getVolume() const {
 }
 
 void Device::setMuted(bool muted) {
-    if (!pimpl_->simpleVolume_) {
+    if (!pimpl_ || !pimpl_->simpleVolume_) {
         throw WasapiException(ErrorCode::NotInitialized, "Volume control not available");
     }
     const HRESULT hr = pimpl_->simpleVolume_->SetMute(muted ? TRUE : FALSE, nullptr);
@@ -1376,7 +1449,7 @@ void Device::setMuted(bool muted) {
 }
 
 bool Device::isMuted() const {
-    if (!pimpl_->simpleVolume_) {
+    if (!pimpl_ || !pimpl_->simpleVolume_) {
         throw WasapiException(ErrorCode::NotInitialized, "Volume control not available");
     }
     BOOL muted = FALSE;
@@ -1386,9 +1459,13 @@ bool Device::isMuted() const {
 }
 
 void Device::setChannelVolume(uint16_t channel, float level) {
-    if (!pimpl_->streamVolume_) {
+    if (!pimpl_ || !pimpl_->streamVolume_) {
         throw WasapiException(ErrorCode::NotInitialized,
             "Per-channel volume control not available");
+    }
+    if (!std::isfinite(level) || level < 0.0f || level > 1.0f) {
+        throw WasapiException(ErrorCode::InvalidParameter,
+            "Channel volume level must be finite and within [0.0, 1.0]");
     }
     UINT32 count = 0;
     HRESULT hr = pimpl_->streamVolume_->GetChannelCount(&count);
@@ -1401,7 +1478,7 @@ void Device::setChannelVolume(uint16_t channel, float level) {
 }
 
 float Device::getChannelVolume(uint16_t channel) const {
-    if (!pimpl_->streamVolume_) {
+    if (!pimpl_ || !pimpl_->streamVolume_) {
         throw WasapiException(ErrorCode::NotInitialized,
             "Per-channel volume control not available");
     }

@@ -193,6 +193,7 @@ struct DeviceWatcher::Impl {
     ComPtr<IMMDeviceEnumerator>      enumerator_;
     ComPtr<DeviceNotificationClient> notifier_;
     DeviceChangeCallback             callback_;
+    std::mutex                       lifecycleMutex_;
     std::atomic<bool>                watching_{false};
 
     explicit Impl(DeviceChangeCallback callback)
@@ -211,6 +212,7 @@ struct DeviceWatcher::Impl {
     }
 
     void startInternal() {
+        std::lock_guard<std::mutex> lock(lifecycleMutex_);
         if (watching_.load(std::memory_order_acquire)) {
             return;
         }
@@ -234,6 +236,7 @@ struct DeviceWatcher::Impl {
     }
 
     void stopInternal() noexcept {
+        std::lock_guard<std::mutex> lock(lifecycleMutex_);
         if (!watching_.exchange(false, std::memory_order_acq_rel)) {
             return;
         }
@@ -263,7 +266,10 @@ void DeviceWatcher::stop() noexcept {
 }
 
 void DeviceWatcher::start() {
-    if (pimpl_) pimpl_->startInternal();
+    if (!pimpl_) {
+        throw WasapiException(ErrorCode::NotInitialized, "DeviceWatcher has been moved from");
+    }
+    pimpl_->startInternal();
 }
 
 bool DeviceWatcher::isWatching() const noexcept {

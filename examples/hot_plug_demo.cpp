@@ -1,26 +1,26 @@
 /***************************************************************************
  * WASAPI Example: Hot-Plug Device Monitoring
  *
- * Demonstrates DeviceWatcher for real-time audio endpoint change detection.
+ * Demonstrates DeviceWatcher for real-time audio endpoint change detection
+ * with full DeviceChangeInfo metadata (type, role, state, endpoint ID).
  * Run this, then plug/unplug headphones or change the Windows default device.
  ***************************************************************************/
 
 #include <wasapi/device_watcher.h>
 #include <atomic>
 #include <chrono>
-#include <cstdint>
 #include <iostream>
-#include <string>
+#include <mutex>
 #include <thread>
+#include <vector>
 
 namespace {
 
 std::atomic<bool> running{true};
-std::atomic<uint32_t> pendingEvents{0};
+std::mutex queueMutex;
+std::vector<wasapi::DeviceChangeInfo> pendingChanges;
 
-} // namespace
-
-static const char* eventName(wasapi::DeviceEvent event) {
+const char* eventName(wasapi::DeviceEvent event) noexcept {
     switch (event) {
         case wasapi::DeviceEvent::Added:          return "ADDED";
         case wasapi::DeviceEvent::Removed:        return "REMOVED";
@@ -30,17 +30,46 @@ static const char* eventName(wasapi::DeviceEvent event) {
     }
 }
 
+const char* deviceTypeName(wasapi::DeviceType type) noexcept {
+    switch (type) {
+        case wasapi::DeviceType::Playback: return "Playback";
+        case wasapi::DeviceType::Capture:  return "Capture";
+        case wasapi::DeviceType::Loopback: return "Loopback";
+        default:                           return "Unknown";
+    }
+}
+
+const char* roleName(wasapi::DeviceRole role) noexcept {
+    switch (role) {
+        case wasapi::DeviceRole::Console:        return "Console";
+        case wasapi::DeviceRole::Multimedia:     return "Multimedia";
+        case wasapi::DeviceRole::Communications: return "Communications";
+        default:                                 return "Unknown";
+    }
+}
+
+const char* stateName(wasapi::DeviceState state) noexcept {
+    switch (state) {
+        case wasapi::DeviceState::Active:     return "Active";
+        case wasapi::DeviceState::Disabled:   return "Disabled";
+        case wasapi::DeviceState::NotPresent: return "NotPresent";
+        case wasapi::DeviceState::Unplugged:  return "Unplugged";
+        default:                              return "Unknown";
+    }
+}
+
+} // namespace
+
 int main() {
     std::cout << "WASAPI Hot-Plug Monitor\n";
     std::cout << "Watching for audio device changes...\n";
     std::cout << "Plug/unplug devices or change Windows default. Press Enter to quit.\n\n";
 
     try {
+        // Keep the Windows notification callback fast and non-blocking: enqueue and print on main thread.
         wasapi::DeviceWatcher watcher([](const wasapi::DeviceChangeInfo& info) {
-            const auto eventIndex = static_cast<unsigned int>(info.event);
-            if (eventIndex < 32) {
-                pendingEvents.fetch_or(1U << eventIndex, std::memory_order_release);
-            }
+            std::lock_guard<std::mutex> lock(queueMutex);
+            pendingChanges.push_back(info);
         });
 
         std::thread inputThread([] {
@@ -48,16 +77,25 @@ int main() {
             running.store(false, std::memory_order_release);
         });
 
+        std::vector<wasapi::DeviceChangeInfo> batch;
         while (running.load(std::memory_order_acquire)) {
-            const uint32_t events =
-                pendingEvents.exchange(0, std::memory_order_acq_rel);
-            for (unsigned int index = 0; index < 32; ++index) {
-                if ((events & (1U << index)) != 0) {
-                    std::cout << '['
-                              << eventName(static_cast<wasapi::DeviceEvent>(index))
-                              << "] Device change received\n";
-                }
+            {
+                std::lock_guard<std::mutex> lock(queueMutex);
+                batch.swap(pendingChanges);
             }
+
+            for (const auto& info : batch) {
+                std::cout << '[' << eventName(info.event) << "] ";
+                if (info.event == wasapi::DeviceEvent::DefaultChanged) {
+                    std::cout << "type=" << deviceTypeName(info.affectedType)
+                              << " role=" << roleName(info.affectedRole) << ' ';
+                } else if (info.event == wasapi::DeviceEvent::StateChanged) {
+                    std::cout << "state=" << stateName(info.newState) << ' ';
+                }
+                std::wcout << L"id=" << info.deviceId << L'\n';
+            }
+            batch.clear();
+
             std::this_thread::sleep_for(std::chrono::milliseconds(50));
         }
 

@@ -30,7 +30,8 @@ WAVEFORMATEXTENSIBLE FormatNegotiator::toWaveFormatExtensible(
     wfex.Format.wFormatTag      = WAVE_FORMAT_EXTENSIBLE;
     wfex.Format.nChannels       = format.channelCount;
     wfex.Format.nSamplesPerSec  = format.sampleRateHz;
-    wfex.Format.cbSize          = sizeof(WAVEFORMATEXTENSIBLE) - sizeof(WAVEFORMATEX);
+    wfex.Format.cbSize          =
+        static_cast<WORD>(sizeof(WAVEFORMATEXTENSIBLE) - sizeof(WAVEFORMATEX));
     wfex.dwChannelMask          = static_cast<DWORD>(format.effectiveChannelMask());
 
     switch (format.format) {
@@ -267,8 +268,8 @@ FormatNegotiator::Win32NegotiationResult FormatNegotiator::negotiate(
     auto probe = [&](const AudioStreamFormat& candidate, ShareMode mode) -> FormatProbeResult {
         bool usedLegacy = false;
         FormatProbeResult res = probeFormat(audioClient, candidate, mode, &usedLegacy);
-        if (res.status == FormatSupportStatus::Supported && usedLegacy) {
-            selectedUsedLegacy  = true;
+        if (res.status == FormatSupportStatus::Supported) {
+            selectedUsedLegacy  = usedLegacy;
             lastLegacyCandidate = candidate;
         }
         return res;
