@@ -12,8 +12,8 @@
 #include "format_negotiator.h"
 
 #include <audioclient.h>
-#include <functiondiscoverykeys_devpkey.h>
 #include <mmdeviceapi.h>
+#include <functiondiscoverykeys_devpkey.h>
 #include <wrl/client.h>
 #include <mutex>
 

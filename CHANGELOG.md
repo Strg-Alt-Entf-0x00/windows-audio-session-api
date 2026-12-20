@@ -10,6 +10,10 @@ until included in a versioned release.
 - Moved the infrastructure microbenchmark to `benchmarks/` and made it
   independently opt-in with `WASAPI_BUILD_BENCHMARKS` (or `build.ps1 -Benchmarks`).
 
+### Fixed
+
+- Include `mmdeviceapi.h` before `functiondiscoverykeys_devpkey.h` so the
+  Windows SDK property-key declarations are available.
 ## [1.0.0]
 
 ### Added

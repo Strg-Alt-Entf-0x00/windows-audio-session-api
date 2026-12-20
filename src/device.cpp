@@ -17,8 +17,8 @@
 #include <audiopolicy.h>
 #include <avrt.h>
 #include <endpointvolume.h>
-#include <functiondiscoverykeys_devpkey.h>
 #include <mmdeviceapi.h>
+#include <functiondiscoverykeys_devpkey.h>
 #include <wrl/client.h>
 #include <wrl/implements.h>
 
