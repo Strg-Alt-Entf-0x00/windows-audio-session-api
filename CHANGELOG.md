@@ -14,6 +14,8 @@ until included in a versioned release.
 
 - Include `mmdeviceapi.h` before `functiondiscoverykeys_devpkey.h` so the
   Windows SDK property-key declarations are available.
+- Enable MSVC's conforming preprocessor for the C++20 `__VA_OPT__` logging macros.
+
 ## [1.0.0]
 
 ### Added

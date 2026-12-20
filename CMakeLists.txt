@@ -128,6 +128,7 @@ function(wasapi_enable_warnings target)
             /WX
             /permissive-
             /Zc:__cplusplus
+            /Zc:preprocessor
             /utf-8
         )
     else()
